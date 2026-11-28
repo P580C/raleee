@@ -5,11 +5,13 @@ reference/Cars.jpg - the player's car: low-poly 80s 4WD rally coupe (pale blue-g
 reference/car.png - flat-shaded 80s hatchback (salmon-red body, cream roof, round twin headlights, chunky black bumpers, white-wall-ish wheels). This is the car style.
 reference/map.jpg - low-poly isometric diorama: a winding road snaking top to bottom across floating terrain islands (grass, forest, sand/dirt, snow) on a pale background. This is the world style.
 
+Language: use the terms in GLOSSARY.md (Stage, Road, Surface, Off-road, Scenery, Island, Time, Conditions, Weather, Time of day, Time Trial, Free Roam, Championship, Round, Class, Competitor, Ghost, Damage, Crash, Failure, Marshal, Crowd) in code, UI and conversation. In particular: a Stage, never a "track"; "Time" is the clock, "Time of day" is day/night. Some code still says Track (sim/track.ts, src/tracks/, ?track=) and gravel: rename when touching it. Decisions that were real trade-offs are recorded in docs/adr/.
+
 Study both images before writing any code. Match their mood: soft flat colours, low-poly, clean shapes, gentle soft shadows, no textures beyond simple colour, plenty of empty pale background.
 
 The game in one paragraph
 
-A fast, smooth, arcade rally game. One car, one track, against the clock. It is a point-to-point rally stage, not a loop: the camera follows the car as the road winds up the screen from bottom to top, start line to finish line. The car is a real 3D model with soft suspension, visible body roll and pitch, and it can be thrown into long, controllable drifts. Surfaces change grip (tarmac, gravel, grass off the road). Some sections rise or drop a level. Weather and night are rolled at random each time you load in. Beat your best time, retry instantly.
+A casual, retro-styled, single-player top-down rally game with modern graphics. Every Stage is a point-to-point rally stage, not a loop: the camera follows the car as the Road winds up the screen from bottom to top, start line to finish line. The car is a real 3D model with soft suspension, visible body roll and pitch, and it can be thrown into long, controllable drifts. Surfaces change grip (tarmac, dirt, sand). Some sections rise or drop a level. Conditions (Weather + Time of day) change how it drives and looks. Three modes: Time Trial (fastest Time on one Stage, against your Ghost), Championship (points over an ordered list of Rounds against AI Competitors; race, earn prize money, repair Damage, race again) and Free Roam (an endless procedural Road, just for practice and to relax). Stages range from short and easy to long and complex.
 
 Tech stack (decided - do not change without asking)
 TypeScript + Vite + three.js. Mobile browser first, installable as a PWA later.
@@ -19,7 +21,7 @@ Fixed-timestep simulation (e.g. 120 Hz) with interpolated rendering, so handling
 Performance budget (hard requirements)
 Locked 60 fps on a mid-range phone from ~2021 (e.g. iPhone 12, Pixel 5). Test with Chrome DevTools CPU 4x throttle as a proxy.
 Rendering and lighting follow the look of the Brick Snap Lab mini-game (../Brick Build, see BRICK_CLAUDE.md), ported in src/render/lighting.ts, look.ts and materials.ts: flat-shaded MeshStandard (world) and clearcoat plastic with a fake-subsurface glow (car), studio or Preetham-sky environment fill, a sun with PCSS contact-hardening shadows whose shadow map follows the car, fake bounce light, ACES/AgX/Neutral tone mapping, and optional GTAO, tilt-shift depth of field and bloom (post chain only runs when one is > 0). Presets: Studio, Soft, GI look, Overcast, Outdoor, Outdoor lite (default: Outdoor without the post chain; AO + DoF + bloom measured ~4x the frame cost, 29.5 ms vs 7 ms on an M4 Mac); pick with ?look=name or the Look section of ?debug. three is pinned to 0.170.0 to match the mini-game (the PCSS patch needs its shadow chunk). ?fps (or ?debug) shows a frame-time meter; tap it to cycle presets and compare their cost on the device.
-Track is built in chunks; only chunks near the camera are in the scene. Merge static geometry per chunk, instance trees and props.
+A Stage is built in chunks; only chunks near the camera are in the scene. Merge static geometry per chunk, instance trees and props.
 Cap devicePixelRatio at 2. Add an FPS/frame-time overlay toggled by a debug flag.
 No per-frame allocations in the hot loop (reuse vectors).
 Camera
@@ -44,7 +46,7 @@ Go - throttle. Held = accelerate.
 Steer - left / right.
 Handbrake - held = rear wheels lose most of their grip, car rotates into a drift. Release to regain grip.
 No throttle = gentle auto-brake (engine braking plus light drag), not a coast. The car should slow down noticeably but smoothly, never stop dead.
-Brake - S / Down, or the BRAKE touch button above GO. Held at a standstill it reverses (slowly, ~25 km/h); throttle drives forward again. Brake lamps glow under braking and while the handbrake is held, white reversing lamps in reverse. If the car gets stuck or leaves the track, auto-reset onto the nearest track point after ~1.5 s (with a short fade).
+Brake - S / Down, or the BRAKE touch button above GO. Held at a standstill it reverses (slowly, ~25 km/h); throttle drives forward again. Brake lamps glow under braking and while the handbrake is held, white reversing lamps in reverse. If the car gets stuck or leaves the Road, auto-reset onto the nearest Road point after ~1.5 s (with a short fade). In Championship each reset will add 5 s to your Time (planned).
 
 Model
 
@@ -64,10 +66,11 @@ Surfaces
 
 Surface	Grip	Top speed	Feel
 Tarmac	high	100%	precise, drifts need handbrake
-Gravel	low	~85%	loose, easy long drifts
-Grass (off the road only)	lowest	~70%	slows you down, punishes cutting corners
+Dirt	low	~85%	loose, easy long drifts (called gravel in the code today: rename)
+Sand	low, draggy	lower than dirt	bogs you down, forgiving to slide (planned)
+Ice	lowest	near full	long slides, frozen-lake Stages (paused)
 
-Road surfaces are tarmac and gravel only (SurfaceName). Grass is not a road surface any more: it is the ground off the road. Stages saved with a grass road load it as gravel (roadSurface() in track.ts).
+Off-road (not a Surface): the endless pure-white landscape beside the Road. Drivable, but more than one car's width from the Road it slows you right down (offroadMargin, offroadSpeed). The sim still calls this ground "grass" (wGrass, grassGrip). Grass is never a racing Surface; Stages saved with a grass Road load it as dirt/gravel (roadSurface() in track.ts).
 Mixed sections blend between surfaces per wheel, so two wheels on grass pulls the car sideways. Grip is sampled per wheel from the track data.
 Dust (src/render/dust.ts): the driven tyres (all four on the coupe, rears on the hatch; tuning driveFront) kick up low-poly puffs on any loose ground (gravel, grass, off the road). Amount from the sim's per-wheel dust (rolling speed, throttle/wheelspin, slides); sandy on gravel, greener on grass. Puffs shrink away instead of fading (opaque, one instanced draw call). Tuning: dustAmount.
 
@@ -93,28 +96,36 @@ Right thumb: a large GO button and a HANDBRAKE button just above/beside it, so t
 Buttons are semi-transparent and placed so they never cover the road ahead of the car.
 Prevent page scroll, zoom, text selection and long-press menus. Use pointer events. Support multi-touch properly.
 Keyboard fallback for desktop testing: Up/W = go, Down/S = brake / reverse, Left/Right or A/D = steer, Space = handbrake, R = restart, Esc = menu. URL shortcuts: ?track=<id>&car=<id>&race skips the menu; ?weather=<kind> and ?time=day|night force the conditions.
-Light haptics via navigator.vibrate where supported, on landing and on hitting grass.
-Tracks
-Tracks are data, not code. Each track is a JSON file containing a centreline spline (control points with x, z, elevation), road width, and per-segment surface type.
+Light haptics via navigator.vibrate where supported, on landing and on running Off-road.
+Stages
+Stages are data, not code. Each Stage is a JSON file containing a centreline spline (control points with x, z, elevation), road width, and per-segment surface type.
 Stages are built from slot-car style pieces (like a Scalextric set, src/sim/pieces.ts): straight (32 m), 45° bend (r 40), 90° bend (r 32), large 90° (r 56), small 90° (r 18), each left or right, with a surface (tarmac or gravel) and an optional ramp of one level (2.5 m) up or down; plus a roundabout (ring radius 20 round a grass island, four arms ending 32 m from the centre, exit left / straight on / right, always level). The whole ring and all arms are road for the physics (Track.junctions); unused arms are capped. Headings stay on multiples of 45°, so straights follow the isometric grid like map.jpg. A piece stage is JSON ({format: "pieces", heading, pieces}) converted to the spline format on load; a 200 m lead-in puts the road off the bottom of the screen and a 60 m run-out follows the finish. Built-in stages: src/tracks/valley.json, sprint.json (piece stages) and stage1.json ("Classic", spline). src/tracks/registry.ts lists them plus the player's own (localStorage).
 Menu (src/ui/menu.ts): pick a stage and a car, RACE, or open the editor. Cars (src/cars.ts): the 4WD Group B coupe (carModel.ts, Cars.jpg) and the original Retro Hatch (carHatch.ts, RetroCar.png: rear-drive, less power, tail-happy); each lays its own handling numbers over tuning.ts.
 Track editor (src/editor/editor.ts), two tabs. TRACK: every piece variant in one grid (straight, 45/90/wide/tight left and right, roundabout left/ahead/right); tap to add after the selected piece, tap the road to select, change surface / level, FLIP, delete, undo, fit; ROTATE STAGE in the ••• menu. SCENERY: the models in public/models/scenery.json (thumbnails rendered on load); tap one to drop it in the middle of the view, tap a placed model to select, drag to move, ⟲/⟳ (or Q/E) turn 15°, COPY, DELETE, SNAP (1 m / 15°), AUTO MOUNDS (scatter test mounds when racing). Placed scenery is stored in the stage ({m, x, z, r}), sits on the road height nearest it, is instanced in the race and collides (parts above collideAbove). Drag empty ground to pan, pinch or scroll to zoom.
 Scenery models: build in BrickLink Studio, export LDraw, then tools/.venv/bin/python tools/import_lego.py ldraw/X.ldr public/models/x.glb --scenery "Name" [--game-scale 3] [--collide-above 1.2] adds it to the catalog. Overlapping road shows red. Changes save automatically; DRIVE test-drives the stage and EDIT returns to the editor. COPY JSON / PASTE JSON move stages between devices. Generate the road mesh, verges, shoulders and terrain islands from that data.
-The world style follows map.jpg: road on top of low-poly floating islands of terrain, themed scenery (pine trees, rocks, dead trees on sand, snow patches), small props (signs, a few parked cars, animals as tiny static low-poly shapes). Pale background around the islands.
-Make one complete track for v1, about 60-90 seconds for a good run, passing through at least three themes (e.g. village tarmac -> forest gravel -> sandy dirt with a jump -> snow finish) and including at least two level changes.
-Off-road: the car can leave the road onto the island terrain (grass/sand grip). Falling off an island edge triggers a reset.
-Simple checkpoints along the spline so shortcuts can't skip the track, and to drive the reset position.
-Game loop and UI
-Title screen -> 3-2-1 countdown -> race -> finish screen with time, best time, and the delta. "Retry" is one tap and instant. Retry speed matters more than anything else on the menus.
-During the race: timer at the top, split time vs best at each checkpoint (green/red), small speed readout.
-Best times and a ghost of the best run saved in localStorage. Ghost is a translucent car replaying recorded positions.
+The world style follows map.jpg: low-poly themed Islands, Scenery (pine trees, rocks, dead trees on sand, snow patches), small props (signs, a few parked cars, animals as tiny static low-poly shapes), all on the pale white Off-road. Islands are Scenery placed beside the Road for visual interest: solid (you collide with them), some right against the Road, many further out. They are placed, moved and turned (never scaled) in the editor; many more Island models are still to be built. The Road never crosses or overlaps itself, and Islands never overlap the Road (the editor only shows red today: make it refuse). Tunnels and bridges are a stretch goal.
+Planned change: no floating island edges to fall off any more. Today the sim still has an island width beyond which you fall and reset; replace it with a reset when far from the Road (~40 m).
+Simple checkpoints along the spline so shortcuts can't skip the Stage, and to drive the reset position.
+Game modes (agreed design; see GLOSSARY.md and docs/adr/. Mostly not built yet: today there is a menu, a timer and the editor)
+Time Trial: the fastest Time on one Stage, against the Ghost of your best run with that car (a translucent car replaying recorded positions; best Times and Ghosts in localStorage). Every Stage is open from the start; drive any car you own. No Damage; a Crash ends the run (CRASHED, one-tap retry). How Conditions are set in Time Trial is still to be decided.
+Championship: one Championship = an ordered list of Rounds; each Round is one Stage in Conditions preset by the Championship. 10 drivers: you plus 9 Competitors. Points 25-18-15-12-10-8-6-4-2-1. Each Championship is for one Class of car (you must own one); you start with the Retro Hatch and no money, the first Championship is open and a podium unlocks the next. Prize money by finishing position; money buys repairs and cars (no upgrades for now). The number of Championships, their Stages and the money balance are still to be decided (play-testing).
+Competitors (docs/adr/0001): AI drivers on the same car physics, simulated through the whole Stage even off-screen. Like a real rally they start solo, 8 s apart in Championship order (leader first; you start mid-field in Round 1), so you can catch a slower car or be caught. Cars are solid; a Competitor being caught gives way, a faster one overtakes when there is room. After you finish, a live time sheet fills as they finish, with SKIP to fast-forward the headless sim. Competitors earn prize money and repair (most-damaged zone first) only what they can afford.
+Damage (Championship only): from impacts with Scenery and other cars, scaled by the speed difference. Zones: Front (power), Suspension (handling: pulls to one side, less grip), Body (looks only). Head-on hits go to Front, side hits and hard landings to Suspension, every hit adds to Body. Carries over between Rounds; repair per zone, all or nothing, priced by the damage.
+Crash: an impact above a threshold ends a car's run; it stops where it is and stays as an obstacle (a hard hit on it can Crash you too). Crashed cars fill the last places, ordered by distance covered, and score those places' points. Not in Free Roam.
+Failures: chance faults whose odds rise with unrepaired Damage, for you and Competitors: puncture (slower, worse handling, you can finish), overheating (power drops off, more likely with Front damage, never ends a run), stuck gear (needs a hidden 5-speed automatic gearbox: stuck low = low top speed, stuck high = sluggish), suspension failure (harder to control), light failure (one headlight dies, the other flickers). Only a Crash ends a run.
+Marshal: a small silhouette waving a yellow flag ~100 m before a Crashed car; a warning only. Crowd (experimental): spectators standing on the Road on some Stages, placed in the editor, who always move clear at the last second; a car can never hit them.
+Free Roam: an endless procedurally made Road through tarmac, dirt and sand; Weather changes every 1-2 km with gradual blends, Time of day cycles slowly with dusk and dawn. Shows this drive's distance and the lifetime total; never ends, no Crashes.
+
+Race UI
+Title screen -> mode -> 3-2-1 countdown -> run -> finish screen (Time Trial: Time, best Time and the delta; Championship: the time sheet and standings). "Retry" is one tap and instant. Retry speed matters more than anything else on the menus.
+During the run: Time at the top, Conditions under it, split Time vs best at each checkpoint (green/red), small speed readout.
 Typography and UI style should feel 80s rally: bold condensed type, chunky shapes, a limited palette pulled from the reference images.
 Audio (simple, can be v1.1)
-Synthesised engine note with Web Audio (pitch follows RPM/speed), tyre skid noise whose volume follows slip, surface sounds for gravel and grass. Audio must start on the first user tap (mobile autoplay rules).
+Synthesised engine note with Web Audio (pitch follows RPM/speed), tyre skid noise whose volume follows slip, surface sounds for dirt, sand and Off-road. Audio must start on the first user tap (mobile autoplay rules).
 How to work
 Milestone 1 - feel first. Grey-box flat test track (one big loop with a few corners, one tarmac section, one gravel section, one ramp), the car as coloured boxes, orthographic camera, touch + keyboard controls, the tuning panel. Stop here and tell me so I can drive it on my phone and tune the handling before any art. Run it with vite --host so I can open it on my phone on the same Wi-Fi.
 Milestone 2 - look. Procedural car matching car.png, body roll/pitch, track mesh generator from JSON, island terrain and scenery matching map.jpg, shadows, particles.
-Milestone 3 - game. Timer, checkpoints, best time, ghost, menus, finish screen, audio.
+Milestone 3 - game. Now the three modes above (Time Trial with checkpoints, splits, best Times and the Ghost; Championship with Competitors, Damage, Failures, money and Classes; Free Roam), menus, finish screen, audio.
 Milestone 4 - polish and performance pass on a real phone. Profile and fix anything under 60 fps.
 
 Keep the code organised: sim/ (physics, pure and deterministic, no three.js imports), render/ (three.js scene, car, track meshes), input/, ui/, tracks/. The simulation should be testable without rendering.
