@@ -1,4 +1,13 @@
-/** Minimal race HUD: stage timer, finish banner, speed readout, restart button, fade overlay, perf overlay. */
+/**
+ * Race HUD: the Time, Conditions, speed readout, restart and back buttons, the Time Trial countdown,
+ * split pop-ups, the finish and CRASHED screens, the fade overlay and the debug perf line.
+ */
+import type { RunResult, Split } from '../sim/timeTrial'
+
+/** A signed Time difference: +0.42 / -1.07. */
+export function formatDelta(d: number): string {
+  return `${d < 0 ? '-' : '+'}${Math.abs(d).toFixed(2)}`
+}
 
 export function formatTime(t: number): string {
   const m = Math.floor(t / 60)
@@ -10,8 +19,12 @@ export class Hud {
   private readonly speedEl: HTMLDivElement
   private readonly timeEl: HTMLDivElement
   private readonly finishEl: HTMLDivElement
+  private readonly countEl: HTMLDivElement
+  private readonly splitEl: HTMLDivElement
   private shownTime = ''
-  private shownFinished = false
+  private shownCount = ''
+  private splitTimer = 0
+  private resultShown = false
   private readonly fadeEl: HTMLDivElement
   private readonly perfEl: HTMLDivElement | null
   private shownSpeed = -1
@@ -21,7 +34,12 @@ export class Hud {
   private readonly backEl: HTMLButtonElement
   private readonly weatherEl: HTMLDivElement
 
-  constructor(parent: HTMLElement, onRestart: () => void, onBack: () => void, debug: boolean) {
+  constructor(
+    parent: HTMLElement,
+    private readonly onRestart: () => void,
+    private readonly onBack: () => void,
+    debug: boolean,
+  ) {
     const speed = document.createElement('div')
     speed.className = 'hud-speed'
     parent.appendChild(speed)
@@ -35,8 +53,27 @@ export class Hud {
     const finish = document.createElement('div')
     finish.className = 'hud-finish'
     finish.style.display = 'none'
+    // Buttons inside the result screen (rebuilt each time): RETRY and MENU / EDIT.
+    finish.addEventListener('pointerdown', (e) => {
+      const a = (e.target as Element).closest('button')?.dataset.a
+      if (!a) return
+      e.stopPropagation()
+      e.preventDefault()
+      if (a === 'retry') this.onRestart()
+      else if (a === 'back') this.onBack()
+    })
     parent.appendChild(finish)
     this.finishEl = finish
+
+    const count = document.createElement('div')
+    count.className = 'hud-count'
+    parent.appendChild(count)
+    this.countEl = count
+
+    const split = document.createElement('div')
+    split.className = 'hud-split'
+    parent.appendChild(split)
+    this.splitEl = split
 
     const restart = document.createElement('button')
     restart.className = 'hud-restart'
@@ -45,7 +82,7 @@ export class Hud {
     restart.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
-      onRestart()
+      this.onRestart()
     })
     parent.appendChild(restart)
 
@@ -55,7 +92,7 @@ export class Hud {
     back.addEventListener('pointerdown', (e) => {
       e.stopPropagation()
       e.preventDefault()
-      onBack()
+      this.onBack()
     })
     parent.appendChild(back)
     this.backEl = back
@@ -63,7 +100,7 @@ export class Hud {
     weather.className = 'hud-weather'
     parent.appendChild(weather)
     this.weatherEl = weather
-    this.els.push(speed, time, restart, back, weather)
+    this.els.push(speed, time, restart, back, weather, count, split)
 
     const fade = document.createElement('div')
     fade.className = 'fade'
@@ -81,8 +118,7 @@ export class Hud {
   /** Hidden on the menu and in the editor. */
   setVisible(v: boolean): void {
     for (const e of this.els) e.style.visibility = v ? '' : 'hidden'
-    if (!v) this.finishEl.style.display = 'none'
-    else if (this.shownFinished) this.finishEl.style.display = 'block'
+    this.finishEl.style.display = v && this.resultShown ? 'block' : 'none'
   }
 
   /** The back button's label: MENU, or EDIT when test-driving from the editor. */
@@ -102,17 +138,70 @@ export class Hud {
     this.speedEl.innerHTML = `${kmh}<span>km/h</span>`
   }
 
-  setTime(t: number, finished: boolean): void {
+  setTime(t: number): void {
     const txt = formatTime(t)
     if (txt !== this.shownTime) {
       this.shownTime = txt
       this.timeEl.textContent = txt
     }
-    if (finished !== this.shownFinished) {
-      this.shownFinished = finished
-      this.finishEl.style.display = finished ? 'block' : 'none'
-      if (finished) this.finishEl.innerHTML = `<b>STAGE COMPLETE</b>${txt}<small>↺ or R to retry · Esc for menu</small>`
-    }
+  }
+
+  /** Countdown: 3, 2, 1, then GO! for a moment after the start (`beat` 0, `sinceGo` seconds after). */
+  setCountdown(counting: boolean, beat: number, sinceGo: number): void {
+    const txt = counting ? String(beat) : sinceGo < 0.8 && beat === 0 && sinceGo > 0 ? 'GO!' : ''
+    if (txt === this.shownCount) return
+    this.shownCount = txt
+    this.countEl.textContent = txt
+    this.countEl.className = 'hud-count' + (txt ? ' on' : '') + (txt === 'GO!' ? ' go' : '')
+  }
+
+  /** A split pop-up under the Time for about 2 s: green ahead of the best, red behind. */
+  showSplit(index: number, split: Split): void {
+    const d = split.delta
+    const cls = d === null ? '' : d < 0 ? 'ahead' : 'behind'
+    this.splitEl.innerHTML = `<span>SPLIT ${index + 1}</span> ${formatTime(split.time)}${d === null ? '' : ` <em class="${cls}">${formatDelta(d)}</em>`}`
+    this.splitEl.classList.add('on')
+    this.splitTimer = 2
+  }
+
+  /** Per frame: times out the split pop-up. */
+  tick(dt: number): void {
+    if (this.splitTimer <= 0) return
+    this.splitTimer -= dt
+    if (this.splitTimer <= 0) this.splitEl.classList.remove('on')
+  }
+
+  /** Finish screen: Time, best, difference, NEW BEST, Conditions; RETRY and MENU. */
+  showFinish(r: RunResult, conditions: string, backLabel: string): void {
+    const delta =
+      r.delta === null ? '' : `<span class="row">BEST ${formatTime(r.best!)} <em class="${r.delta < 0 ? 'ahead' : 'behind'}">${formatDelta(r.delta)}</em></span>`
+    this.showResult(
+      `<b>${r.newBest ? '<i class="new">NEW BEST</i>' : 'STAGE COMPLETE'}</b>` +
+        `<div class="big">${formatTime(r.time)}</div>${delta}<small>${conditions}</small>`,
+      backLabel,
+    )
+  }
+
+  /** CRASHED screen: how far you got; RETRY and MENU. */
+  showCrashed(distance: number, length: number, backLabel: string): void {
+    const pct = Math.round((100 * distance) / Math.max(1, length))
+    this.showResult(
+      `<b class="crash">CRASHED</b><div class="big">${(distance / 1000).toFixed(2)} km</div><small>${pct}% of the Stage</small>`,
+      backLabel,
+    )
+  }
+
+  hideResult(): void {
+    this.resultShown = false
+    this.finishEl.style.display = 'none'
+    this.splitEl.classList.remove('on')
+    this.splitTimer = 0
+  }
+
+  private showResult(body: string, backLabel: string): void {
+    this.resultShown = true
+    this.finishEl.innerHTML = `${body}<div class="btns"><button data-a="back">${backLabel}</button><button data-a="retry" class="retry">RETRY</button></div>`
+    this.finishEl.style.display = 'block'
   }
 
   setFade(opacity: number): void {

@@ -1,10 +1,12 @@
 /**
- * Title menu: pick a stage and a car, then RACE (or open the track editor). The 3D scene stays live
+ * Title menu: pick a mode (Time Trial for now; Championship and Free Roam are coming), a Stage and a car,
+ * then RACE (or open the Stage editor). Stage cards show your best Time with the selected car. The 3D scene stays live
  * behind it, showing the chosen car on the chosen stage's start line.
  */
 import { CARS, type CarDef } from '../cars'
 import { listTracks, trackDataOf, isPieceTrack, type TrackEntry } from '../tracks/registry'
 import { Track, type TrackData } from '../sim/track'
+import { formatTime } from './hud'
 
 export interface MenuActions {
   selectTrack(id: string): void
@@ -12,6 +14,8 @@ export interface MenuActions {
   race(): void
   /** Open the editor on a stage (null = a new one). */
   edit(trackId: string | null): void
+  /** Best Time on a Stage with a car, or null if not driven yet (or the Stage changed since). */
+  bestFor(trackId: string, carId: string): number | null
 }
 
 const ISO = Math.SQRT1_2
@@ -106,6 +110,11 @@ export class Menu {
     el.innerHTML = `
       <div class="menu-logo"><b>RALEEE</b><span class="stripes"><i></i><i></i><i></i></span></div>
       <div class="menu-panel">
+        <div class="menu-modes">
+          <button class="mode sel">TIME TRIAL</button>
+          <button class="mode" disabled>CHAMPIONSHIP<small>COMING SOON</small></button>
+          <button class="mode" disabled>FREE ROAM<small>COMING SOON</small></button>
+        </div>
         <h3>STAGE</h3>
         <div class="menu-row menu-tracks"></div>
         <h3>CAR</h3>
@@ -152,7 +161,10 @@ export class Menu {
       const c = document.createElement('button')
       c.className = 'card track-card' + (t.id === this.trackId ? ' sel' : '')
       const data = trackDataOf(t)
-      c.innerHTML = `<canvas></canvas><b>${escapeHtml(t.name)}</b><small>${(trackLength(data) / 1000).toFixed(1)} km${t.builtIn ? '' : ' · MINE'}</small>`
+      const best = this.act.bestFor(t.id, this.carId)
+      c.innerHTML =
+        `<canvas></canvas><b>${escapeHtml(t.name)}</b><small>${(trackLength(data) / 1000).toFixed(1)} km${t.builtIn ? '' : ' · MINE'}</small>` +
+        `<small class="best${best === null ? ' none' : ''}">${best === null ? 'NOT DRIVEN YET' : `BEST ${formatTime(best)}`}</small>`
       c.addEventListener('click', () => {
         this.trackId = t.id
         this.act.selectTrack(t.id)
@@ -182,6 +194,8 @@ export class Menu {
         this.carId = car.id
         this.act.selectCar(car.id)
         this.renderCars()
+        // Best Times are per car.
+        this.renderTracks()
       })
       this.carsEl.appendChild(c)
     }

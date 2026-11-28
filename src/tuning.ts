@@ -156,6 +156,11 @@ export const tuning = {
   offroadSpeed: 0.5,
   /** How hard leaving the track slows the car to offroadSpeed (m/s²). */
   offroadBrake: 22,
+  /** Time Trial: length of each countdown beat (3, 2, 1, GO), s. */
+  countdownBeat: 0.7,
+  /** An impact closing faster than this (m/s) is a Crash and ends the run. Brushing Scenery in a drift
+   *  stays well under it; a proper head-on hit goes over. */
+  crashImpact: 15,
   /** Weather grip (x all surfaces): rain and snow. */
   rainGrip: 0.9,
   snowGrip: 0.7,

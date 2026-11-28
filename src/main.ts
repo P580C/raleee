@@ -2,7 +2,6 @@ import './style.css'
 import type { Group, InstancedMesh } from 'three'
 import { applyCarTuning, carById, type CarDef } from './cars'
 import { Editor } from './editor/editor'
-import { Game } from './game'
 import { haptic } from './input/haptics'
 import { Input } from './input/input'
 import { CameraRig, SCREEN_UP } from './render/cameraRig'
@@ -12,6 +11,9 @@ import { look, LOOKS, loadLookOverrides } from './render/look'
 import { createScene } from './render/scene'
 import { SkidMarks } from './render/skidMarks'
 import { WeatherView } from './render/weatherView'
+import { GhostView } from './render/ghostView'
+import { LocalRecordStore } from './records'
+import { stageFingerprint, TimeTrialRun } from './sim/timeTrial'
 import { rollTime, rollWeather, weatherGrip, type TimeOfDay, type Weather } from './sim/weather'
 import { Dust } from './render/dust'
 import { buildScenery, obstacleLines } from './render/scenery'
@@ -89,14 +91,22 @@ const WEATHER_LABELS: Record<Weather, string> = { clear: '☀ CLEAR', rain: '☂
 /** ?weather=clear|rain|snow|fog and ?time=day|night force them (testing). */
 const forceWeather = params.get('weather')
 const forceTime = params.get('time')
+/** The Conditions as the HUD and finish screen show them. */
+let conditionsLabel = WEATHER_LABELS.clear
 /** Set the weather and time of day for this race (sim grip + look + HUD). A clear day outside races. */
 function setWeather(w: Weather, time: TimeOfDay = 'day'): void {
   weatherView.set(w, time)
   carView.setLightLevel(weatherView.lightLevel, weatherView.beams, weatherView.night)
+  ghost.setLightLevel(weatherView.lightLevel)
   if (track) track.weatherGrip = weatherGrip(w)
+  if (run) run.conditions = { weather: w, timeOfDay: time }
   const label = WEATHER_LABELS[w]
-  hud.setWeather(time === 'night' ? (w === 'clear' ? '☾ NIGHT' : `☾ NIGHT · ${label}`) : label)
+  conditionsLabel = time === 'night' ? (w === 'clear' ? '☾ NIGHT' : `☾ NIGHT · ${label}`) : label
+  hud.setWeather(conditionsLabel)
 }
+
+/** Best Times and Ghosts, per Stage and car. */
+const records = new LocalRecordStore()
 
 const input = new Input(app)
 const hud = new Hud(app, () => input.requestRestart(), () => back(), debug)
@@ -112,13 +122,19 @@ const curr = new CarState()
 // ── Car ────────────────────────────────────────────────────────────────
 let carDef: CarDef = carById(selection.car)
 let carView: CarView
+let ghost: GhostView
 function setCar(def: CarDef): void {
   carDef = def
   applyCarTuning(def)
   if (carView) {
-    scene.remove(carView.root)
+    scene.remove(carView.root, ghost.view.root)
     carView.dispose()
+    ghost.dispose()
   }
+  ghost = new GhostView(def)
+  ghost.setLightLevel(weatherView.lightLevel)
+  lighting.prepareObject(ghost.view.root)
+  scene.add(ghost.view.root)
   carView = new CarView(def)
   weatherView.beamMask.nose = carView.beamStart
   carView.setLightLevel(weatherView.lightLevel, weatherView.beams, weatherView.night)
@@ -130,7 +146,7 @@ setCar(carDef)
 
 // ── Stage ──────────────────────────────────────────────────────────────
 let track: Track
-let game: Game
+let run: TimeTrialRun
 let trackGroup: Group | null = null
 let sceneryGroup: Group | null = null
 let debugLines: Group | null = null
@@ -176,11 +192,19 @@ function loadStage(id: string, force = false): void {
   trackGroup = buildTrackView(track)
   lighting.prepareObject(trackGroup)
   scene.add(trackGroup)
-  game = new Game(track, prev, curr, () => {
-    carView.update(curr, curr, 1)
-    rig.snap(curr.x, curr.y, curr.z)
-    skids.breakAll()
-    dust.clear()
+  run = new TimeTrialRun({
+    track,
+    prev,
+    curr,
+    stageId: entry.id,
+    fingerprint: stageFingerprint(entry.source),
+    store: records,
+    onTeleport: () => {
+      carView.update(curr, curr, 1)
+      rig.snap(curr.x, curr.y, curr.z)
+      skids.breakAll()
+      dust.clear()
+    },
   })
   placeAtStart()
   const t = track
@@ -219,6 +243,11 @@ const menu = new Menu(app, {
   },
   race: () => startRace(),
   edit: (id) => openEditor(id),
+  bestFor(trackId, carId) {
+    const entry = findTrack(trackId)
+    const rec = records.get(trackId, carId)
+    return entry && rec && rec.fingerprint === stageFingerprint(entry.source) ? rec.time : null
+  },
 })
 
 const editor = new Editor(app, {
@@ -257,6 +286,8 @@ function showMenu(fromEditor = false): void {
   carView.root.visible = true
   skids.mesh.visible = true
   if (trackGroup) trackGroup.visible = true
+  ghost.setRecord(null)
+  hud.hideResult()
   menu.show(selection.track, selection.car)
 }
 
@@ -272,9 +303,27 @@ function startRace(fromEditor = false): void {
   skids.mesh.visible = true
   hud.setBackLabel(testingFrom ? 'EDIT' : 'MENU')
   setRaceUi(true)
-  game.restart()
+  run.carId = carDef.id
+  // Editor test drives don't save best Times or Ghosts.
+  run.save = testingFrom === null
+  restartRun()
   input.consumeRestart()
   input.consumeBack()
+}
+
+/** Splits already shown, and whether the run's end screen is up. */
+let shownSplits = 0
+let endShown = false
+
+/** Back to the countdown on the same Stage, car and Conditions (RETRY, R, the restart button). */
+function restartRun(): void {
+  run.restart()
+  ghost.setRecord(run.best)
+  skids.clear()
+  dust.clear()
+  shownSplits = 0
+  endShown = false
+  hud.hideResult()
 }
 
 function openEditor(trackId: string | null): void {
@@ -289,6 +338,8 @@ function openEditor(trackId: string | null): void {
   if (sceneryGroup) sceneryGroup.visible = false
   if (debugLines) debugLines.visible = false
   setWeather('clear')
+  ghost.setRecord(null)
+  hud.hideResult()
   editor.open(trackId)
 }
 
@@ -336,11 +387,7 @@ function frame(now: number): void {
   let simMs = 0
   if (mode === 'race') {
     if (input.consumeBack()) back()
-    if (input.consumeRestart()) {
-      game.restart()
-      skids.clear()
-      dust.clear()
-    }
+    if (input.consumeRestart()) restartRun()
   }
   if (mode === 'race') {
     // Fixed-timestep simulation; render interpolates between the last two states.
@@ -348,13 +395,13 @@ function frame(now: number): void {
     acc += dt
     while (acc >= SIM_DT) {
       prev.copyFrom(curr)
-      game.filterControls(c)
+      run.filterControls(c)
       stepCar(curr, c, track, SIM_DT)
-      game.stepRules(c, SIM_DT)
+      run.stepRules(c, SIM_DT)
       acc -= SIM_DT
     }
     simMs = performance.now() - simStart
-    game.frame(dt)
+    run.frame(dt)
 
     // Feedback events.
     if (curr.landImpact > 0) {
@@ -380,8 +427,21 @@ function frame(now: number): void {
     rig.update(dt, carView.pos.x, carView.pos.y, carView.pos.z, curr.vx, curr.vz)
     weatherView.update(dt, rig.camera, carView.pos, carView.root.rotation.y)
     hud.setSpeed(curr.speed)
-    hud.setTime(game.time, game.status === 'finished')
-    hud.setFade(game.fade)
+    hud.setTime(run.time)
+    hud.setFade(run.fade)
+    hud.setCountdown(run.phase === 'countdown', run.beat, run.sinceGo)
+    while (shownSplits < run.splits.length) hud.showSplit(shownSplits, run.splits[shownSplits++])
+    hud.tick(dt)
+    if (!endShown && (run.phase === 'finished' || run.phase === 'crashed')) {
+      endShown = true
+      const backLabel = testingFrom ? 'EDIT' : 'MENU'
+      if (run.phase === 'finished') hud.showFinish(run.result!, conditionsLabel, backLabel)
+      else {
+        hud.showCrashed(run.distance, run.length, backLabel)
+        haptic(80)
+      }
+    }
+    ghost.update(run.sinceGo)
     if (debug) {
       hud.perf(
         frameMs,
