@@ -131,3 +131,16 @@ Milestone 4 - polish and performance pass on a real phone. Profile and fix anyth
 Keep the code organised: sim/ (physics, pure and deterministic, no three.js imports), render/ (three.js scene, car, track meshes), input/, ui/, tracks/. The simulation should be testable without rendering.
 
 After each milestone, give me a short list of what's done, what to test, and what values in tuning.ts you'd suggest I try first.
+## Agent skills
+
+### Issue tracker
+
+Issues and specs live in GitHub Issues on P580C/raleee (gh CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: GLOSSARY.md and docs/adr/ at the repo root. See `docs/agents/domain.md`.
