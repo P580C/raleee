@@ -255,8 +255,9 @@ export class Sound {
     this.engFilter.frequency.setTargetAtTime(260 + r * 1500 + load * 1400, t, TC)
     this.engGain.gain.setTargetAtTime((0.13 + load * 0.12 + r * 0.06) * limiter, t, TC)
 
-    // A pop or two on lifting off at high revs.
-    if (this.lastThrottle > 0.7 && c.throttle < 0.1 && r > 0.55 && Math.random() < 0.6) this.pop(t + 0.05 + Math.random() * 0.08)
+    // A crackle of pops on lifting off at high revs: more the higher the revs.
+    if (this.lastThrottle > 0.7 && c.throttle < 0.1 && r > 0.55 && Math.random() < 0.7)
+      this.crackle(t + 0.05 + Math.random() * 0.06, 3 + Math.floor(Math.random() * (2 + 4 * r)))
     this.lastThrottle = c.throttle
 
     // ── Ground under the wheels.
@@ -350,27 +351,48 @@ export class Sound {
     flutter.stop(t + 0.35)
     // Pops.
     const pops = 2 + Math.floor(Math.random() * (1 + 2 * k))
-    let at = t + 0.04
-    for (let i = 0; i < pops; i++) {
-      this.pop(at)
-      at += 0.04 + Math.random() * 0.07
+    this.crackle(t + 0.04, pops)
+  }
+
+  /** A burst of exhaust pops on lift-off: badabadabadum, irregular and dying away. */
+  private crackle(at: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      this.pop(at, 1 - (i / count) * 0.6)
+      at += 0.045 + Math.random() * 0.06
     }
   }
 
-  /** Exhaust pop. */
-  private pop(at: number): void {
+  /**
+   * Exhaust pop: a bang, not a puff. A sharp broadband crack (a few ms) over a short thump whose
+   * pitch drops fast, so it reads as a detonation in the pipe.
+   */
+  private pop(at: number, v = 1): void {
     const ctx = this.ctx!
+    v *= 0.8 + Math.random() * 0.4
+    // Crack: bright noise, near-instant attack, gone in ~25 ms.
     const n = ctx.createBufferSource()
     n.buffer = this.noise
-    const f = ctx.createBiquadFilter()
-    f.type = 'lowpass'
-    f.frequency.value = 600
-    const g = ctx.createGain()
-    g.gain.setValueAtTime(0.35, at)
-    g.gain.exponentialRampToValueAtTime(0.001, at + 0.06)
-    n.connect(f).connect(g).connect(this.master)
+    const hp = ctx.createBiquadFilter()
+    hp.type = 'highpass'
+    hp.frequency.value = 700
+    const cg = ctx.createGain()
+    cg.gain.setValueAtTime(0.55 * v, at)
+    cg.gain.exponentialRampToValueAtTime(0.001, at + 0.025 + Math.random() * 0.01)
+    n.connect(hp).connect(cg).connect(this.master)
     n.start(at, Math.random())
-    n.stop(at + 0.08)
+    n.stop(at + 0.04)
+    // Thump: a falling sine for the body of the bang.
+    const o = ctx.createOscillator()
+    o.type = 'sine'
+    const f0 = 170 + Math.random() * 70
+    o.frequency.setValueAtTime(f0, at)
+    o.frequency.exponentialRampToValueAtTime(f0 * 0.3, at + 0.05)
+    const og = ctx.createGain()
+    og.gain.setValueAtTime(0.5 * v, at)
+    og.gain.exponentialRampToValueAtTime(0.001, at + 0.07)
+    o.connect(og).connect(this.master)
+    o.start(at)
+    o.stop(at + 0.08)
   }
 
   /** Countdown: a short beep on 3, 2, 1 and a higher, longer one on GO (beat 0). */
