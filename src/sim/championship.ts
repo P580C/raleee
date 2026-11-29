@@ -3,8 +3,8 @@
  * money, Classes, unlocks, saved progress) and the Round run that puts the player and nine Competitors on
  * one Stage. Competitors are real cars driven by AIDriver on the ordinary car simulation (docs/adr/0001).
  *
- * A Round runs like a real rally: every car starts solo, START_GAP seconds apart in Championship order
- * (leader first), so cars catch and get caught. Cars are solid; a hit above the Crash threshold (by speed
+ * A Round runs like a real rally: every car starts solo, START_GAP seconds apart in reverse Championship
+ * order (leader last, so the best cars don't get an empty Road), so cars catch and get caught. Cars are solid; a hit above the Crash threshold (by speed
  * difference) Crashes both, and a Crashed car stays where it stopped. Auto-resets cost RESET_PENALTY.
  * The run fast-forwards headless to the player's start slot, so the cars ahead are already out there.
  */
@@ -544,7 +544,8 @@ export class ChampionshipSession {
     const problem = this.entryProblem(champId, carId)
     if (problem) throw new Error(problem)
     const d = this.def(champId)!
-    const order = d.field.map((f) => f.id)
+    // The field is listed fastest first; start it in reverse so the best cars go last.
+    const order = d.field.map((f) => f.id).reverse()
     order.splice(Math.min(ROUND1_SLOT, order.length), 0, PLAYER_ID)
     const zero = () => Object.fromEntries(order.map((id) => [id, 0]))
     this.progress.season = {
@@ -629,7 +630,8 @@ export class ChampionshipSession {
     }
     s.round++
     const standings = this.standings()
-    s.order = standings.map((st) => st.id)
+    // Reverse standings: the leader starts last.
+    s.order = standings.map((st) => st.id).reverse()
     const finished = s.round >= d.rounds.length
     let finalPlace = 0
     const unlocked: string[] = []

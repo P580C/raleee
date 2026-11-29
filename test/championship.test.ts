@@ -315,9 +315,9 @@ describe('championship: the season', () => {
     out.order.forEach((id, i) => expect(out.points[id]).toBe(POINTS[i]))
     expect(s.progress.money).toBe(50)
     expect(s.progress.season!.money[out.order[0]]).toBe(1000)
-    // Standings follow the points; the next start order is the standings, leader first.
+    // Standings follow the points; the next start order is the standings reversed, leader last.
     expect(out.standings[0].id).toBe(out.order[0])
-    expect(s.progress.season!.order).toEqual(out.standings.map((st) => st.id))
+    expect(s.progress.season!.order).toEqual(out.standings.map((st) => st.id).reverse())
     expect(s.progress.season!.round).toBe(1)
   })
 
