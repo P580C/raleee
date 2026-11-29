@@ -170,38 +170,7 @@ export function layoutPieces(data: PieceTrackData): PieceLayout {
   }
   /** Walk `len` metres turning `turnDeg` (signed, + = left) from the current pose, rising `rise`. */
   const walk = (len: number, turnDeg: number, rise: number, out?: number[]) => {
-    const h0 = rad(pose.deg)
-    const dx = Math.sin(h0)
-    const dz = Math.cos(h0)
-    // Left of travel (the car's local +x): d/dh of the heading vector. Turning left increases the heading.
-    const lx = Math.cos(h0)
-    const lz = -Math.sin(h0)
-    const count = Math.max(1, Math.ceil(len / STEP))
-    const x0 = pose.x
-    const z0 = pose.z
-    const e0 = pose.e
-    const th = rad(Math.abs(turnDeg))
-    const sg = Math.sign(turnDeg)
-    const r = th > 0 ? len / th : 0
-    for (let k = 1; k <= count; k++) {
-      const f = k / count
-      let x: number
-      let z: number
-      if (th === 0) {
-        x = x0 + dx * len * f
-        z = z0 + dz * len * f
-      } else {
-        const a = th * f
-        x = x0 + r * (sg * lx * (1 - Math.cos(a)) + dx * Math.sin(a))
-        z = z0 + r * (sg * lz * (1 - Math.cos(a)) + dz * Math.sin(a))
-      }
-      push(x, z, e0 + rise * f, out)
-    }
-    const last = points[points.length - 1]
-    pose.x = last.x
-    pose.z = last.z
-    pose.e = last.e
-    pose.deg = (((pose.deg + turnDeg) % 360) + 360) % 360
+    walkArc(pose, len, turnDeg, rise, (x, z, e) => push(x, z, e, out))
     s += len
   }
 
@@ -261,6 +230,50 @@ export function layoutPieces(data: PieceTrackData): PieceLayout {
   const runPts: number[] = []
   walk(RUN_OUT, 0, 0, runPts)
   return { points, pieceS, ends, start, piecePts, leadPts, runPts, junctions }
+}
+
+/** Turn (degrees, + = left) a non-roundabout piece makes. */
+export function pieceTurn(p: Piece): number {
+  return turnDegOf(p)
+}
+
+/**
+ * Walk `len` metres from `pose` turning `turnDeg` (signed, + = left) along an exact arc, rising `rise`,
+ * calling `emit` for a point about every STEP metres (not the start point). Moves `pose` to the end.
+ */
+export function walkArc(pose: Pose, len: number, turnDeg: number, rise: number, emit: (x: number, z: number, e: number) => void): void {
+  const rad = (d: number) => (d * Math.PI) / 180
+  const h0 = rad(pose.deg)
+  const dx = Math.sin(h0)
+  const dz = Math.cos(h0)
+  // Left of travel (the car's local +x): d/dh of the heading vector. Turning left increases the heading.
+  const lx = Math.cos(h0)
+  const lz = -Math.sin(h0)
+  const count = Math.max(1, Math.ceil(len / STEP))
+  const x0 = pose.x
+  const z0 = pose.z
+  const e0 = pose.e
+  const th = rad(Math.abs(turnDeg))
+  const sg = Math.sign(turnDeg)
+  const r = th > 0 ? len / th : 0
+  let x = x0
+  let z = z0
+  for (let k = 1; k <= count; k++) {
+    const f = k / count
+    if (th === 0) {
+      x = x0 + dx * len * f
+      z = z0 + dz * len * f
+    } else {
+      const a = th * f
+      x = x0 + r * (sg * lx * (1 - Math.cos(a)) + dx * Math.sin(a))
+      z = z0 + r * (sg * lz * (1 - Math.cos(a)) + dz * Math.sin(a))
+    }
+    emit(x, z, e0 + rise * f)
+  }
+  pose.x = x
+  pose.z = z
+  pose.e = e0 + rise
+  pose.deg = (((pose.deg + turnDeg) % 360) + 360) % 360
 }
 
 export function piecesToTrackData(data: PieceTrackData): TrackData {

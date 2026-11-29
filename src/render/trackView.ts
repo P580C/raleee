@@ -48,7 +48,8 @@ class GeoBuilder {
   }
 }
 
-export function buildTrackView(track: Track): Group {
+/** `chequers: false` leaves out the start and finish lines (Free Roam's streamed chunks of Road). */
+export function buildTrackView(track: Track, opts: { chequers?: boolean } = {}): Group {
   const group = new Group()
   const road = new GeoBuilder()
   const lines = new GeoBuilder()
@@ -155,8 +156,10 @@ export function buildTrackView(track: Track): Group {
     }
   }
   skipJunctions = false
-  chequer(track.startIdx)
-  if (track.finishIdx !== track.startIdx) chequer(track.finishIdx)
+  if (opts.chequers !== false) {
+    chequer(track.startIdx)
+    if (track.finishIdx !== track.startIdx) chequer(track.finishIdx)
+  }
   skipJunctions = true
 
   for (const j of track.junctions) buildJunction(j, half, road, lines)

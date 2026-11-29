@@ -18,6 +18,8 @@ export interface MenuActions {
   bestFor(trackId: string, carId: string): number | null
   /** Open Championship mode. */
   championship(): void
+  /** Start Free Roam with the selected car. */
+  freeRoam(): void
   /** Whether you own a car (Time Trial offers only the cars you own). */
   owns(carId: string): boolean
 }
@@ -117,7 +119,7 @@ export class Menu {
         <div class="menu-modes">
           <button class="mode sel">TIME TRIAL</button>
           <button class="mode mode-champ">CHAMPIONSHIP</button>
-          <button class="mode" disabled>FREE ROAM<small>COMING SOON</small></button>
+          <button class="mode mode-roam">FREE ROAM</button>
         </div>
         <h3>STAGE</h3>
         <div class="menu-row menu-tracks"></div>
@@ -135,6 +137,7 @@ export class Menu {
     this.editBtn = el.querySelector('.menu-edit')!
     el.querySelector('.menu-race')!.addEventListener('click', () => act.race())
     el.querySelector('.mode-champ')!.addEventListener('click', () => act.championship())
+    el.querySelector('.mode-roam')!.addEventListener('click', () => act.freeRoam())
     this.editBtn.addEventListener('click', () => {
       const t = listTracks().find((x) => x.id === this.trackId)
       act.edit(t && isPieceTrack(t.source) ? t.id : null)

@@ -304,6 +304,12 @@ class Particles {
   }
 }
 
+const WEATHER_KEYS: readonly Weather[] = ['clear', 'rain', 'snow', 'fog']
+const _day = new Color()
+const _dark = new Color()
+const _mix = new Color()
+const _tint = new Color()
+
 export class WeatherView {
   weather: Weather = 'clear'
   private readonly rain = new Particles(RAIN, new BoxGeometry(0.045, 2.6, 0.045), '#8a9cc2', 0.65)
@@ -328,14 +334,23 @@ export class WeatherView {
     parent.appendChild(this.fogEl)
   }
 
-  /** Headlight strength for this weather (CarView.setLightLevel). */
+  /** Share of each Weather being shown (one at full weight, except while Free Roam blends). */
+  private weights: Record<Weather, number> = { clear: 1, rain: 0, snow: 0, fog: 0 }
+  /** 0 = day .. 1 = night. */
+  private nightAmt = 0
+
+  /** Headlight strength for these Conditions (CarView.setLightLevel). */
   get lightLevel(): number {
-    return this.night ? 1 : LOOKS[this.weather].lights
+    let day = 0
+    for (const w of WEATHER_KEYS) day += this.weights[w] * LOOKS[w].lights
+    return day + (1 - day) * this.nightAmt
   }
 
   /** Whether the headlight beams show (CarView.setLightLevel). */
   get beams(): boolean {
-    return this.night || LOOKS[this.weather].beams
+    let murky = 0
+    for (const w of WEATHER_KEYS) if (LOOKS[w].beams) murky += this.weights[w]
+    return this.night || murky > 0.5
   }
 
   /** A new stage: drop its snow drifts (rebuilt the first time it snows there). */
@@ -348,27 +363,63 @@ export class WeatherView {
     }
   }
 
+  /** One Weather at one Time of day (Time Trial, Championship, menus). */
   set(w: Weather, time: TimeOfDay = 'day'): void {
-    this.weather = w
-    this.night = time === 'night'
-    const look = LOOKS[w]
-    this.background = this.night ? NIGHT_BACKGROUND[w] : look.background
-    if (this.night) this.lighting.setWeather(look.sun * NIGHT.sun, this.background, NIGHT.ambient, NIGHT.moon)
-    else this.lighting.setWeather(look.sun, this.background)
+    const weights = { clear: 0, rain: 0, snow: 0, fog: 0 } as Record<Weather, number>
+    weights[w] = 1
+    this.setBlend(weights, time === 'night' ? 1 : 0, true)
+  }
+
+  /**
+   * A blend of Weathers (shares adding up to 1) and of day and night (`night` 0..1), as Free Roam drifts
+   * between them. A single Weather at full weight looks exactly like `set`. `fresh` re-scatters the rain
+   * and snow (a new race); otherwise they carry on, appearing only as their share grows from nothing.
+   */
+  setBlend(weights: Record<Weather, number>, night: number, fresh = false): void {
+    const was = this.weights
+    this.weights = { ...weights }
+    this.nightAmt = night
+    let dominant: Weather = 'clear'
+    for (const w of WEATHER_KEYS) if (weights[w] > weights[dominant]) dominant = w
+    this.weather = dominant
+    this.night = night > 0.5
+    // Sun, floor and night: each Weather's look mixed by its share, then towards its night look.
+    let sun = 0
+    _day.setRGB(0, 0, 0)
+    _dark.setRGB(0, 0, 0)
+    for (const w of WEATHER_KEYS) {
+      const k = weights[w]
+      if (k <= 0) continue
+      sun += k * LOOKS[w].sun
+      _day.add(_mix.set(LOOKS[w].background).multiplyScalar(k))
+      _dark.add(_mix.set(NIGHT_BACKGROUND[w]).multiplyScalar(k))
+    }
+    this.background = night <= 0 ? '#' + _day.getHexString() : night >= 1 ? '#' + _dark.getHexString() : '#' + _day.lerp(_dark, night).getHexString()
+    if (night <= 0) this.lighting.setWeather(sun, this.background)
+    else {
+      _mix.set('#ffffff').lerp(_tint.set(NIGHT.moon), night)
+      this.lighting.setWeather(sun * (1 + (NIGHT.sun - 1) * night), this.background, 1 + (NIGHT.ambient - 1) * night, '#' + _mix.getHexString())
+    }
     // Light HUD text on a dark night.
     this.parent.classList.toggle('night', this.night)
-    if (w === 'snow' && !this.drifts && this.track) {
+    if (weights.snow > 0.5 && !this.drifts && this.track) {
       this.drifts = buildSnowDrifts(this.track)
       this.lighting.prepareObject(this.drifts)
       this.scene.add(this.drifts)
     }
-    if (this.drifts) this.drifts.visible = w === 'snow'
+    if (this.drifts) this.drifts.visible = weights.snow > 0.5
     this.setSelfGlow(this.night)
-    this.rain.mesh.visible = w === 'rain'
-    this.snow.mesh.visible = w === 'snow'
-    this.rain.reset()
-    this.snow.reset()
-    this.fogEl.style.display = w === 'fog' ? 'block' : 'none'
+    // Rain and snow: as many particles as their share.
+    for (const [p, w, before, kind] of [
+      [this.rain, weights.rain, was.rain, RAIN],
+      [this.snow, weights.snow, was.snow, SNOW],
+    ] as const) {
+      p.mesh.visible = w > 0.02
+      p.mesh.count = Math.max(1, Math.round(kind.count * Math.min(1, w)))
+      // Scatter afresh for a new race, or when it starts raining / snowing.
+      if (fresh || (w > 0.02 && before <= 0.02)) p.reset()
+    }
+    this.fogEl.style.display = weights.fog > 0.02 ? 'block' : 'none'
     this.styleFog()
   }
 
@@ -411,20 +462,23 @@ export class WeatherView {
   /** Per frame, after the camera moved. `focus` is the car (fog clears round it), `heading` its yaw. */
   update(dt: number, cam: OrthographicCamera, focus: Vector3, heading: number): void {
     this.beamMask.set(focus, heading)
-    if (this.weather === 'rain') this.rain.update(dt, cam, this.night ? this.beamMask : undefined)
-    else if (this.weather === 'snow') this.snow.update(dt, cam, this.night ? this.beamMask : undefined)
-    else if (this.weather === 'fog') this.moveFog(cam, focus)
+    const mask = this.night ? this.beamMask : undefined
+    if (this.weights.rain > 0.02) this.rain.update(dt, cam, mask)
+    if (this.weights.snow > 0.02) this.snow.update(dt, cam, mask)
+    if (this.weights.fog > 0.02) this.moveFog(cam, focus)
   }
 
   /** The fog layer is 4x the screen, centred on the car; its gradient reaches the edge colour one half-screen out. */
   private styleFog(): void {
-    if (this.weather !== 'fog') return
+    const amount = this.weights.fog
+    if (amount <= 0.02) return
     const c = new Color(this.background)
     const rgb = `${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)}`
     const s = this.fogEl.style
     s.width = `${this.width * 4}px`
     s.height = `${this.height * 4}px`
-    const stops = FOG_PROFILE.map(([r, a]) => `rgba(${rgb},${(1 - (1 - a) ** FOG_THICKNESS).toFixed(3)}) ${r * 100}%`)
+    // Thinner while fog is only part of the blend (Free Roam).
+    const stops = FOG_PROFILE.map(([r, a]) => `rgba(${rgb},${((1 - (1 - a) ** FOG_THICKNESS) * Math.min(1, amount)).toFixed(3)}) ${r * 100}%`)
     s.background = `radial-gradient(ellipse ${this.width * 0.5}px ${this.height * 0.5}px at 50% 50%, ${stops.join(', ')})`
   }
 

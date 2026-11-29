@@ -181,6 +181,14 @@ export class Hud {
     this.speedEl.innerHTML = `${kmh}<span>km/h</span>`
   }
 
+  /** Free Roam: the distance this drive where the Time usually is (km). */
+  setDistance(m: number): void {
+    const txt = `${(m / 1000).toFixed(2)} km`
+    if (txt === this.shownTime) return
+    this.shownTime = txt
+    this.timeEl.textContent = txt
+  }
+
   setTime(t: number): void {
     const txt = formatTime(t)
     if (txt !== this.shownTime) {

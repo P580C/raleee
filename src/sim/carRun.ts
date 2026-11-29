@@ -17,6 +17,35 @@ const STUCK_RESET = 1.5
 /** An auto-reset steps the car back this many Road samples (~m), so it never lands on a ramp lip. */
 const RESET_STEP_BACK = 4
 
+/**
+ * When a car needs putting back on the Road: fallen off (or below the ground) for a moment, stuck with the
+ * throttle held, or (optionally) far from the Road for a moment.
+ */
+export class ResetWatch {
+  private fallT = 0
+  private stuckT = 0
+  private farT = 0
+
+  /** `farFrom`: metres from the centreline beyond which the car is put back (Infinity = never). */
+  constructor(private readonly farFrom = Infinity) {}
+
+  clear(): void {
+    this.fallT = this.stuckT = this.farT = 0
+  }
+
+  /** Called every sim step after stepCar; true when the car should be reset now. */
+  step(s: CarState, c: Controls, dt: number): boolean {
+    this.fallT = !s.onIsland || s.y < s.groundY - 1.5 ? this.fallT + dt : 0
+    this.stuckT = c.throttle > 0.5 && s.speed < 1.5 && s.grounded ? this.stuckT + dt : 0
+    this.farT = Math.abs(s.lateral) > this.farFrom ? this.farT + dt : 0
+    if (this.fallT > FALL_RESET || this.stuckT > STUCK_RESET || this.farT > FALL_RESET || s.y < -40) {
+      this.clear()
+      return true
+    }
+    return false
+  }
+}
+
 /** A Stage as a course to drive: where the start is, how long it is, where the checkpoints are. */
 export class StageCourse {
   /** Distance along the Road of the start line (m). */
@@ -69,8 +98,7 @@ export class CarRun {
 
   private nextCheckpoint = 0
   private lastProgress = 0
-  private fallT = 0
-  private stuckT = 0
+  private readonly watch = new ResetWatch()
 
   /** `resetPenalty`: seconds added per auto-reset (0 in Time Trial, 5 in Championship). */
   constructor(
@@ -92,8 +120,7 @@ export class CarRun {
     this.resets = 0
     this.nextCheckpoint = 0
     this.lastProgress = 0
-    this.fallT = 0
-    this.stuckT = 0
+    this.watch.clear()
   }
 
   /** Back to waiting (before the start). */
@@ -104,8 +131,7 @@ export class CarRun {
 
   /** Called after the car was put somewhere new (an auto-reset): the stuck and fall clocks restart. */
   placed(): void {
-    this.fallT = 0
-    this.stuckT = 0
+    this.watch.clear()
   }
 
   /** Stop the run as a Crash where the car is (a car that hit something hard, or a driver retiring). */
@@ -133,14 +159,10 @@ export class CarRun {
     const ev = this.progress(s)
     if (ev) return ev
     if (!canReset) return null
-    this.fallT = !s.onIsland || s.y < s.groundY - 1.5 ? this.fallT + dt : 0
-    this.stuckT = c.throttle > 0.5 && s.speed < 1.5 && s.grounded ? this.stuckT + dt : 0
-    if (this.fallT > FALL_RESET || this.stuckT > STUCK_RESET || s.y < -40) {
+    if (this.watch.step(s, c, dt)) {
       this.resets++
       this.penalty += this.resetPenalty
       this.resetIdx = this.course.resetIndex(s.trackIdx)
-      this.fallT = 0
-      this.stuckT = 0
       return 'reset'
     }
     return null

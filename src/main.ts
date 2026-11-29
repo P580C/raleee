@@ -2,7 +2,9 @@ import './style.css'
 import type { Group, InstancedMesh } from 'three'
 import { applyCarTuning, carById, CARS, STARTING_CAR, type CarDef } from './cars'
 import championshipData from './championships.json'
-import { LocalProgressStore } from './progress'
+import { LocalDistanceStore, LocalProgressStore } from './progress'
+import { FreeRoamSession } from './sim/freeRoam'
+import type { Obstacle } from './sim/obstacles'
 import { CompetitorViews } from './render/competitorViews'
 import { Marshals } from './render/marshals'
 import { ChampionshipSession, PLAYER_ID, type ChampionshipDef, type RoundRun } from './sim/championship'
@@ -241,7 +243,7 @@ function loadStage(id: string, force = false): void {
 loadStage(selection.track)
 
 // ── Modes: menu → race, menu ↔ editor → test drive ─────────────────────
-type Mode = 'menu' | 'race' | 'editor' | 'champ' | 'round'
+type Mode = 'menu' | 'race' | 'editor' | 'champ' | 'round' | 'roam'
 let mode: Mode = 'menu'
 /** Test-driving from the editor: the back button returns there. */
 let testingFrom: string | null = null
@@ -265,6 +267,7 @@ const menu = new Menu(app, {
     return entry && rec && rec.fingerprint === stageFingerprint(entry.source) ? rec.time : null
   },
   championship: () => openChampionship(),
+  freeRoam: () => startRoam(),
   owns: (carId) => session.owns(carId),
 })
 
@@ -311,6 +314,147 @@ function clearCarCondition(): void {
   carView.punctureCorner = -1
   carView.lightsOut = false
   hud.setDamage(null)
+}
+
+// ── Free Roam: the endless Road, streamed in chunks ──────────────────────
+let free: FreeRoamSession | null = null
+const distanceStore = new LocalDistanceStore()
+/** Drawn chunks of Road (and their Scenery and its obstacles), by chunk id. */
+const roamChunks = new Map<number, { road: Group; scenery: Group | null; obstacles: Obstacle[] }>()
+let roamVersion = -1
+let roamShift = -1
+/** Last Conditions pushed to the look (quantised, so the lighting isn't redone every frame). */
+let roamLookKey = ''
+/** The next look update starts the rain and snow afresh (a new drive). */
+let roamFresh = true
+
+function startRoam(): void {
+  mode = 'roam'
+  menu.hide()
+  setRaceUi(true)
+  hud.hideResult()
+  hud.setBackLabel('MENU')
+  hud.setRestartVisible(false)
+  clearCarCondition()
+  ghost.setRecord(null)
+  // The menu's Stage is hidden; Free Roam draws its own Road.
+  if (trackGroup) trackGroup.visible = false
+  if (sceneryGroup) sceneryGroup.visible = false
+  if (debugLines) debugLines.visible = false
+  free = new FreeRoamSession({
+    seed: Math.floor(Math.random() * 1e9),
+    prev,
+    curr,
+    store: distanceStore,
+    // ?roamCycle=<seconds> speeds up the day-night cycle (testing).
+    cycleSeconds: Number(params.get('roamCycle')) || undefined,
+    onTeleport: () => {
+      carView.update(curr, curr, 1)
+      rig.snap(curr.x, curr.y, curr.z)
+      skids.breakAll()
+      dust.clear()
+    },
+  })
+  roamVersion = roamShift = -1
+  roamLookKey = ''
+  roamFresh = true
+  skids.clear()
+  dust.clear()
+  syncRoam()
+  carView.update(curr, curr, 1)
+  rig.snap(curr.x, curr.y, curr.z)
+  input.consumeRestart()
+  input.consumeBack()
+}
+
+/** Draw the chunks in the window (and drop the rest); feed their Scenery to the sim. */
+function syncRoam(): void {
+  const f = free!
+  if (f.shiftVersion !== roamShift) {
+    // The world moved back towards the origin: redraw everything in the new place.
+    roamShift = f.shiftVersion
+    clearRoamChunks()
+    skids.clear()
+  }
+  roamVersion = f.version
+  const live = new Set(f.chunks.map((c) => c.id))
+  for (const [id, v] of roamChunks) {
+    if (live.has(id)) continue
+    scene.remove(v.road)
+    disposeGroup(v.road)
+    if (v.scenery) {
+      scene.remove(v.scenery)
+      v.scenery.traverse((o) => (o as InstancedMesh).isInstancedMesh && (o as InstancedMesh).dispose())
+    }
+    roamChunks.delete(id)
+  }
+  for (const chunk of f.chunks) {
+    if (roamChunks.has(chunk.id)) continue
+    const t = new Track(chunk.data)
+    const road = buildTrackView(t, { chequers: false })
+    lighting.prepareObject(road)
+    scene.add(road)
+    const entry = { road, scenery: null as Group | null, obstacles: [] as Obstacle[] }
+    roamChunks.set(chunk.id, entry)
+    const shiftAtBuild = f.shiftVersion
+    buildScenery(t, { autoScenery: chunk.data.autoScenery })
+      .then(({ group, obstacles }) => {
+        if (free !== f || roamChunks.get(chunk.id) !== entry || f.shiftVersion !== shiftAtBuild) {
+          group.traverse((o) => (o as InstancedMesh).isInstancedMesh && (o as InstancedMesh).dispose())
+          return
+        }
+        lighting.prepareObject(group)
+        scene.add(group)
+        entry.scenery = group
+        entry.obstacles = obstacles
+        roamObstacles()
+      })
+      .catch((e) => console.warn('Scenery failed to load', e))
+  }
+  roamObstacles()
+  weatherView.setTrack(f.track)
+  roamLookKey = '' // re-apply the look (snow drifts follow the new Road)
+}
+
+function roamObstacles(): void {
+  if (!free) return
+  free.track.obstacles = [...roamChunks.values()].flatMap((v) => v.obstacles)
+}
+
+function clearRoamChunks(): void {
+  for (const v of roamChunks.values()) {
+    scene.remove(v.road)
+    disposeGroup(v.road)
+    if (v.scenery) {
+      scene.remove(v.scenery)
+      v.scenery.traverse((o) => (o as InstancedMesh).isInstancedMesh && (o as InstancedMesh).dispose())
+    }
+  }
+  roamChunks.clear()
+}
+
+/** Leave Free Roam (saving the lifetime distance). */
+function leaveRoam(): void {
+  free?.leave()
+  free = null
+  clearRoamChunks()
+  showMenu()
+}
+
+/** Push the blended Conditions to the look and HUD when they've moved enough to notice. */
+function roamLook(): void {
+  const c = free!.conditions
+  const q = (v: number) => Math.round(v * 50) / 50
+  const key = `${q(c.weights.clear)}|${q(c.weights.rain)}|${q(c.weights.snow)}|${q(c.weights.fog)}|${q(c.night)}`
+  if (key !== roamLookKey) {
+    roamLookKey = key
+    weatherView.setBlend(c.weights, c.night, roamFresh)
+    roamFresh = false
+    carView.setLightLevel(weatherView.lightLevel, weatherView.beams, weatherView.night)
+  }
+  const base = conditionsLabelOf(c.dominant, c.night > 0.5 ? 'night' : 'day')
+  const label = c.phase === 'dusk' ? `DUSK · ${base}` : c.phase === 'dawn' ? `DAWN · ${base}` : base
+  hud.setWeather(`TOTAL ${(free!.lifetime / 1000).toFixed(1)} km · ${label}`)
 }
 
 function openChampionship(): void {
@@ -477,6 +621,7 @@ function openEditor(trackId: string | null): void {
 /** HUD back button / Escape: from a test drive back to the editor, otherwise to the menu. In a
  *  Championship Round it asks first (leaving counts as a Crash). */
 function back(): void {
+  if (mode === 'roam') return leaveRoam()
   if (mode === 'round') {
     if (round && (round.phase === 'countdown' || round.phase === 'driving')) {
       roundPaused = true
@@ -501,6 +646,19 @@ if (debug)
     /** The Championship Round being driven (inject Failures: raleee.round.injectFailure('player', 'puncture')). */
     get round() {
       return round
+    },
+    get free() {
+      return free
+    },
+    /** Free Roam: jump `m` metres along the Road. */
+    roamJump(m: number) {
+      if (!free) return
+      const t = free.track
+      let i = 0
+      while (i < t.n - 1 && t.ps[i] < curr.trackS + m) i++
+      placeCar(curr, t, i)
+      prev.copyFrom(curr)
+      rig.snap(curr.x, curr.y, curr.z)
     },
   }
 
@@ -543,13 +701,17 @@ function frame(now: number): void {
   } else if (mode === 'round') {
     if (input.consumeBack()) back()
     input.consumeRestart() // no retries in Championship
+  } else if (mode === 'roam') {
+    input.consumeRestart()
+    if (input.consumeBack()) leaveRoam()
   }
-  if ((mode === 'race' || mode === 'round') && !(mode === 'round' && (!round || roundPaused))) {
+  if ((mode === 'race' || mode === 'round' || (mode === 'roam' && free)) && !(mode === 'round' && (!round || roundPaused))) {
     // Fixed-timestep simulation; render interpolates between the last two states.
     const simStart = performance.now()
     acc += dt
     while (acc >= SIM_DT) {
       if (mode === 'round') round!.step(c, SIM_DT)
+      else if (mode === 'roam') free!.step(c, SIM_DT)
       else {
         prev.copyFrom(curr)
         run.filterControls(c)
@@ -560,7 +722,11 @@ function frame(now: number): void {
     }
     simMs = performance.now() - simStart
     if (mode === 'round') round!.frame(dt)
-    else run.frame(dt)
+    else if (mode === 'roam') {
+      free!.frame(dt)
+      if (free!.version !== roamVersion) syncRoam()
+      roamLook()
+    } else run.frame(dt)
 
     // Feedback events.
     if (curr.landImpact > 0) {
@@ -587,7 +753,11 @@ function frame(now: number): void {
     weatherView.update(dt, rig.camera, carView.pos, carView.root.rotation.y)
     hud.setSpeed(curr.speed)
     hud.tick(dt)
-    if (mode === 'round') {
+    if (mode === 'roam') {
+      hud.setDistance(free!.distance)
+      hud.setFade(free!.fade)
+      hud.setCountdown(false, 0, 9)
+    } else if (mode === 'round') {
       const r = round!
       const me = r.player.run
       // Damage and Failures: your car's looks, the indicator, pop-ups, and smoke from hot engines.
