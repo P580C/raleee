@@ -876,9 +876,14 @@ body {
 .ed .chip.s-tarmac.on {
   background: var(--road);
 }
-.ed .chip.s-gravel.on {
+.ed .chip.s-dirt.on {
   background: #b98d5d;
   border-color: #8a6540;
+}
+.ed .chip.s-sand.on {
+  background: #e3cf9e;
+  border-color: #b49a62;
+  color: var(--ink);
 }
 .ed-tabs {
   display: flex;

@@ -62,7 +62,9 @@ export class MemoryRecordStore implements RecordStore {
 
 /** A short stable hash of a Stage's data (FNV-1a over its JSON), so records follow edits. */
 export function stageFingerprint(data: unknown): string {
-  const s = JSON.stringify(data)
+  // Hash dirt under its old stored name, so renaming gravel to dirt (in built-in Stages, or when the editor
+  // saves) doesn't change the fingerprint of an unchanged layout and throw away its best Times.
+  const s = JSON.stringify(data, (k, v) => (k === 'surface' && v === 'dirt' ? 'gravel' : v))
   let h = 0x811c9dc5
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i)

@@ -16,7 +16,9 @@ import type { Junction, Track } from '../sim/track'
 const C = {
   /** Renders as #53555E in the sun. */
   tarmac: new Color('#676466'),
-  gravel: new Color('#c39a6b'),
+  dirt: new Color('#c39a6b'),
+  /** Pale, warm sand: reads clearly against dirt and tarmac. */
+  sand: new Color('#ead2a0'),
   checkB: new Color('#26272c'),
 }
 /** Stripes (edge lines, centre dashes, white chequers): white + emissive renders as #E5F1F0 in the sun. */
@@ -144,11 +146,17 @@ export function buildTrackView(track: Track, opts: TrackViewOptions = {}): Group
   // Surface colours fade over about 2 x VISUAL_BLEND metres where the Surface changes (the physics blend is
   // much shorter; this is only how it looks: dirt washing onto tarmac rather than a hard edge).
   const visTarmac = smoothWeights(track.wt, track.closed, VISUAL_BLEND)
-  const visDirt = smoothWeights(track.wg, track.closed, VISUAL_BLEND)
+  const visDirt = smoothWeights(track.wd, track.closed, VISUAL_BLEND)
+  const visSand = smoothWeights(track.ws, track.closed, VISUAL_BLEND)
   const roadColor = (i: number, out: Color) => {
     const a = visTarmac[i]
     const b = visDirt[i]
-    return out.setRGB(C.tarmac.r * a + C.gravel.r * b, C.tarmac.g * a + C.gravel.g * b, C.tarmac.b * a + C.gravel.b * b)
+    const c = visSand[i]
+    return out.setRGB(
+      C.tarmac.r * a + C.dirt.r * b + C.sand.r * c,
+      C.tarmac.g * a + C.dirt.g * b + C.sand.g * c,
+      C.tarmac.b * a + C.dirt.b * b + C.sand.b * c,
+    )
   }
 
   // Road slab sides (the road floats on its own over the floor).
@@ -256,7 +264,7 @@ export function buildGroundShadow(track: Track): Mesh {
 }
 
 const ISLAND = new Color('#86b85a')
-const SURFACE_COLORS = [C.tarmac, C.gravel]
+const SURFACE_COLORS = [C.tarmac, C.dirt, C.sand]
 
 type P3 = [number, number, number]
 

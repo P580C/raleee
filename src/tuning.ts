@@ -49,7 +49,7 @@ export const tuning = {
   /** Grip-mode rotation is capped at this x the rear grip, so full lock on tarmac carves the tightest
    *  line the tyres can hold instead of over-rotating into a slide and running wide. */
   gripRotateCap: 0.9,
-  /** Extra over-rotation allowed on loose surfaces (x grip lost vs tarmac), so gravel still slides into drifts. */
+  /** Extra over-rotation allowed on loose surfaces (x grip lost vs tarmac), so dirt still slides into drifts. */
   looseRotate: 3,
   /** How far the front wheels swing toward the direction of travel in a slide (visual counter-steer). */
   counterSteerVisual: 0.35,
@@ -144,9 +144,17 @@ export const tuning = {
   tarmacGrip: 1.0,
   tarmacSpeed: 1.0,
   tarmacDrag: 0.01,
-  gravelGrip: 0.6,
-  gravelSpeed: 0.85,
-  gravelDrag: 0.05,
+  dirtGrip: 0.6,
+  dirtSpeed: 0.85,
+  dirtDrag: 0.05,
+  /** Sand: a little less grip than dirt, the lowest top speed and heavy drag (lift off and it bogs you down). */
+  sandGrip: 0.55,
+  sandSpeed: 0.75,
+  sandDrag: 0.14,
+  /** Sand's share of the loose-surface over-rotation (looseRotate): below 1, so it's easier to catch. */
+  sandRotate: 0.45,
+  /** Extra slide recovery and drift scrub on sand (x on top of the usual), so slides die away gently. */
+  sandRecover: 1.2,
   grassGrip: 0.45,
   grassSpeed: 0.7,
   grassDrag: 0.16,
@@ -267,6 +275,8 @@ export function loadTuningOverrides(): void {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return
     const o = JSON.parse(raw) as Record<string, unknown>
+    // Values saved before gravel was renamed dirt.
+    for (const k of ['Grip', 'Speed', 'Drag']) if (`gravel${k}` in o && !(`dirt${k}` in o)) o[`dirt${k}`] = o[`gravel${k}`]
     for (const k of Object.keys(o)) {
       if (k in tuning && typeof o[k] === 'number') (tuning as Record<string, number>)[k] = o[k] as number
     }

@@ -14,7 +14,7 @@
 import { ResetFade, ResetWatch } from './carRun'
 import { clamp, smoothstep } from './math'
 import { LEVEL, pieceLength, pieceTurn, walkArc, type Piece, type PieceKind, type Pose } from './pieces'
-import { Track, type SurfaceName, type TrackData, type TrackPoint } from './track'
+import { SURFACES, Track, type SurfaceName, type TrackData, type TrackPoint } from './track'
 import { placeCar, stepCar, type CarState, type Controls } from './vehicle'
 import { weatherGrip, WEATHERS, type Weather } from './weather'
 
@@ -135,7 +135,9 @@ class RoadGenerator {
       const turn = pieceTurn(p)
       const plen = pieceLength(p)
       if (this.laid >= this.nextSurfaceAt) {
-        this.surface = this.surface === 'tarmac' ? 'gravel' : 'tarmac'
+        // A different Surface each time: one of the other two.
+        const others = SURFACES.filter((x) => x !== this.surface)
+        this.surface = others[Math.min(others.length - 1, Math.floor(this.rand() * others.length))]
         this.nextSurfaceAt = this.laid + 300 + this.rand() * 400
         points[points.length - 1].surface = this.surface
       }

@@ -271,7 +271,7 @@ export class Editor {
     }
     this.sel = this.data.pieces.length - 1
     this.scSel = -1
-    this.surface = this.data.pieces.at(-1)?.surface ?? 'tarmac'
+    this.surface = roadSurface(this.data.pieces.at(-1)?.surface) ?? 'tarmac'
     this.undoStack = []
     this.nameEl.value = this.data.name
     this.active = true
@@ -641,7 +641,7 @@ export class Editor {
     this.gridEl.innerHTML = PALETTE.map(
       (p) => `<button data-a="piece" data-v="${p.k}:${p.t ?? ''}" class="ed-piece">${pieceIcon(p.k, p.t ?? 'L')}<span>${p.label}</span></button>`,
     ).join('')
-    const surf = sp?.surface ?? this.surface
+    const surf = roadSurface(sp?.surface) ?? this.surface
     const rise = sp?.rise ?? 0
     this.attrsEl.innerHTML =
       `<div class="ed-chips">${SURFACES.map((s) => `<button data-a="surface" data-v="${s}" class="chip s-${s} ${surf === s ? 'on' : ''}">${s.toUpperCase()}</button>`).join('')}</div>` +
@@ -876,7 +876,7 @@ export class Editor {
     if (this.gs.offDist > 4) return
     const i = pieceAt(this.layout, this.gs.s)
     this.sel = Math.min(i, this.data.pieces.length - 1)
-    if (this.selPiece) this.surface = this.selPiece.surface ?? this.surface
+    if (this.selPiece) this.surface = roadSurface(this.selPiece.surface) ?? this.surface
     this.rebuild()
   }
 }

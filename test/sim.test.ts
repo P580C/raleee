@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import stage1 from '../src/tracks/stage1.json'
 import { convexHull, makeObstacle } from '../src/sim/obstacles'
-import { makeGroundSample, Track, type TrackData } from '../src/sim/track'
+import { makeGroundSample, Track, type SurfaceName, type TrackData } from '../src/sim/track'
 import { CarState, placeCar, SIM_DT, stepCar, type Controls } from '../src/sim/vehicle'
 import { tuning } from '../src/tuning'
+import { stageFingerprint } from '../src/sim/timeTrial'
 import { NIGHT_CHANCE, rollTime, rollWeather, weatherGrip } from '../src/sim/weather'
 import { findOverlaps, layoutPieces, LEVEL, parsePieces, PIECES, ROUNDABOUT, piecesToTrackData, type Piece, type PieceTrackData } from '../src/sim/pieces'
 import valley from '../src/tracks/valley.json'
 import sprint from '../src/tracks/sprint.json'
 
-function straight(surface: 'tarmac' | 'gravel', extra: Partial<TrackData> = {}): Track {
+function straight(surface: string, extra: Partial<TrackData> = {}): Track {
   return new Track({
     name: 'straight',
     width: 10,
@@ -17,7 +18,7 @@ function straight(surface: 'tarmac' | 'gravel', extra: Partial<TrackData> = {}):
     island: 18,
     closed: false,
     points: [
-      { x: 0, z: 0, e: 0, surface },
+      { x: 0, z: 0, e: 0, surface: surface as SurfaceName },
       { x: 0, z: 400, e: 0 },
       { x: 0, z: 800, e: 0 },
       { x: 0, z: 1200, e: 0 },
@@ -121,11 +122,11 @@ describe('vehicle', () => {
     }
   })
 
-  it('gravel has a lower top speed than tarmac', () => {
+  it('dirt has a lower top speed than tarmac', () => {
     const a = new CarState()
     const b = new CarState()
     const ta = straight('tarmac')
-    const tb = straight('gravel')
+    const tb = straight('dirt')
     placeCar(a, ta, 2)
     placeCar(b, tb, 2)
     run(ta, a, go, 25)
@@ -144,9 +145,9 @@ describe('vehicle', () => {
     expect(s.speed).toBeGreaterThan(v0 - 15)
   })
 
-  it('footbrake stops hard, harder on tarmac than gravel', () => {
+  it('footbrake stops hard, harder on tarmac than dirt', () => {
     const brake: Controls = { throttle: 0, steer: 0, handbrake: false, brake: 1 }
-    const stopFrom = (surface: 'tarmac' | 'gravel') => {
+    const stopFrom = (surface: 'tarmac' | 'dirt' | 'sand') => {
       const t = straight(surface)
       const s = new CarState()
       placeCar(s, t, 2)
@@ -164,8 +165,8 @@ describe('vehicle', () => {
     // Average deceleration of well over 1.5 g on tarmac, and no rolling backwards.
     expect(tar.v0 / tar.time).toBeGreaterThan(15)
     expect(tar.s.speed).toBeGreaterThanOrEqual(0)
-    const grav = stopFrom('gravel')
-    expect(grav.dist / grav.v0 ** 2).toBeGreaterThan(tar.dist / tar.v0 ** 2)
+    const dirt = stopFrom('dirt')
+    expect(dirt.dist / dirt.v0 ** 2).toBeGreaterThan(tar.dist / tar.v0 ** 2)
   })
 
   it('brakes to a stop, then reverses slowly, and throttle drives forward again', () => {
@@ -204,7 +205,7 @@ describe('vehicle', () => {
   })
 
   it('holds a long sweeping drift on throttle with a little steering, and centring unwinds it', () => {
-    const t = straight('gravel', { width: 600, island: 800 })
+    const t = straight('dirt', { width: 600, island: 800 })
     const s = new CarState()
     placeCar(s, t, 2)
     run(t, s, go, 4)
@@ -247,7 +248,7 @@ describe('vehicle', () => {
   })
 
   it('is deterministic', () => {
-    const t = straight('gravel')
+    const t = straight('dirt')
     const a = new CarState()
     const b = new CarState()
     placeCar(a, t, 2)
@@ -389,11 +390,11 @@ describe('track pieces', () => {
     expect(t.finishS - t.ps[t.startIdx]).toBeCloseTo(stage, -0.5)
     expect(t.pe[t.finishIdx]).toBeCloseTo(LEVEL, 3)
     const g = makeGroundSample()
-    // Middle of the bend is gravel.
+    // Middle of the bend is dirt (the old notation name 'gravel' still works).
     const lay = layoutPieces(data)
     const [x, z] = lay.piecePts[2].slice(Math.floor(lay.piecePts[2].length / 6) * 3)
     t.query(x, z, -1, g)
-    expect(g.wGravel).toBeGreaterThan(0.9)
+    expect(g.wDirt).toBeGreaterThan(0.9)
   })
 
   it('flags pieces that run into other road', () => {
@@ -501,7 +502,7 @@ describe('stage scenery', () => {
 })
 
 describe('dust', () => {
-  const drive = (surface: 'tarmac' | 'gravel', moveX = 0) => {
+  const drive = (surface: 'tarmac' | 'dirt' | 'sand', moveX = 0) => {
     const t = straight(surface)
     const s = new CarState()
     placeCar(s, t, 0)
@@ -513,9 +514,9 @@ describe('dust', () => {
     return s
   }
 
-  it('none on tarmac, from all four tyres of a 4WD car on gravel', () => {
+  it('none on tarmac, from all four tyres of a 4WD car on dirt', () => {
     expect(Math.max(...drive('tarmac').dust)).toBe(0)
-    const g = drive('gravel')
+    const g = drive('dirt')
     for (let w = 0; w < 4; w++) expect(g.dust[w]).toBeGreaterThan(0.2)
   })
 
@@ -528,7 +529,7 @@ describe('dust', () => {
     const before = tuning.driveFront
     tuning.driveFront = 0
     try {
-      const g = drive('gravel')
+      const g = drive('dirt')
       expect(g.dust[0] + g.dust[1]).toBe(0)
       expect(Math.min(g.dust[2], g.dust[3])).toBeGreaterThan(0.2)
     } finally {
@@ -538,11 +539,140 @@ describe('dust', () => {
 })
 
 describe('surfaces', () => {
-  it('an old stage with a grass road loads it as gravel (grass is only off-road now)', () => {
-    const t = straight('grass' as 'gravel')
+  const at = (surface: string, x = 0) => {
+    const g = makeGroundSample()
+    straight(surface).query(x, 100, -1, g)
+    return g
+  }
+  /** A car on a straight of `surface` already doing `v` m/s (wide road unless `road` is given). */
+  const rolling = (surface: string, v: number, extra: Partial<TrackData> = { width: 600, island: 800 }) => {
+    const t = straight(surface, extra)
+    const s = new CarState()
+    placeCar(s, t, 2)
+    s.vx = Math.sin(s.heading) * v
+    s.vz = Math.cos(s.heading) * v
+    s.speed = v
+    return { t, s }
+  }
+
+  it('old names: gravel (and grass) load as dirt, sand as sand, anything unknown as dirt', () => {
+    expect(at('gravel').wDirt).toBeCloseTo(1)
+    expect(at('dirt').wDirt).toBeCloseTo(1)
+    expect(at('mud').wDirt).toBeCloseTo(1)
+    const sand = at('sand')
+    expect(sand.wSand).toBeCloseTo(1)
+    expect(sand.wDirt + sand.wTarmac).toBeCloseTo(0)
+  })
+
+  it('the piece notation takes tarmac, dirt, sand and the old gravel', () => {
+    expect(parsePieces('dirt S sand S gravel S tarmac S').map((p) => p.surface)).toEqual(['dirt', 'sand', 'dirt', 'tarmac'])
+  })
+
+  it('top speed: sand below dirt below tarmac', () => {
+    const top = (surface: string) => {
+      const t = straight(surface)
+      const s = new CarState()
+      placeCar(s, t, 2)
+      run(t, s, go, 25)
+      return s.speed
+    }
+    const tar = top('tarmac')
+    const dirt = top('dirt')
+    const sand = top('sand')
+    expect(dirt).toBeLessThan(tar * 0.92)
+    expect(sand).toBeLessThan(dirt * 0.95)
+  })
+
+  it('sand drags you down when you lift off, more than dirt', () => {
+    const lift = (surface: string) => {
+      const { t, s } = rolling(surface, 25)
+      run(t, s, coast, 1.5)
+      return s.speed
+    }
+    expect(lift('sand')).toBeLessThan(lift('dirt') - 1)
+  })
+
+  it('braking on sand takes longer to stop than on tarmac', () => {
+    const brake: Controls = { throttle: 0, steer: 0, handbrake: false, brake: 1 }
+    const stop = (surface: string) => {
+      const { t, s } = rolling(surface, 25)
+      const s0 = s.trackS
+      for (let i = 0; i < 10 / SIM_DT && s.speed > 0.5; i++) stepCar(s, brake, t, SIM_DT)
+      return s.trackS - s0
+    }
+    expect(stop('sand')).toBeGreaterThan(stop('tarmac') * 1.05)
+  })
+
+  it('a slide on sand straightens sooner than the same slide on dirt', () => {
+    const recover = (surface: string) => {
+      const { t, s } = rolling(surface, 22)
+      run(t, s, { throttle: 1, steer: 1, handbrake: true, brake: 0 }, 0.4)
+      expect(Math.abs(s.slipAngle)).toBeGreaterThan(0.25)
+      let time = 0
+      while (Math.abs(s.slipAngle) > 0.1 && time < 6) {
+        stepCar(s, coast, t, SIM_DT)
+        time += SIM_DT
+      }
+      return time
+    }
+    const dirt = recover('dirt')
+    const sand = recover('sand')
+    expect(sand).toBeLessThan(dirt * 0.85)
+  })
+
+  it('the driven tyres kick up dust on sand', () => {
+    const { t, s } = rolling('sand', 0, {})
+    run(t, s, go, 0.5)
+    for (let w = 0; w < 4; w++) expect(s.dust[w]).toBeGreaterThan(0.2)
+    expect(Math.min(...s.wheelSand)).toBeGreaterThan(0.9)
+  })
+
+  it('Surface weights blend smoothly where sand meets tarmac', () => {
+    const t = new Track({
+      name: 'mixed',
+      width: 10,
+      verge: 1.5,
+      island: 18,
+      closed: false,
+      points: [
+        { x: 0, z: 0, e: 0, surface: 'sand' },
+        { x: 0, z: 200, e: 0, surface: 'tarmac' },
+        { x: 0, z: 400, e: 0 },
+      ],
+    })
+    const g = makeGroundSample()
+    let last = -1
+    let biggest = 0
+    for (let z = 150; z <= 250; z += 0.5) {
+      t.query(0, z, -1, g)
+      expect(g.wTarmac + g.wSand + g.wDirt).toBeCloseTo(1, 5)
+      if (last >= 0) biggest = Math.max(biggest, Math.abs(g.wSand - last))
+      last = g.wSand
+    }
+    t.query(0, 150, -1, g)
+    expect(g.wSand).toBeCloseTo(1)
+    t.query(0, 250, -1, g)
+    expect(g.wTarmac).toBeCloseTo(1)
+    // Half a metre apart: no hard switch.
+    expect(biggest).toBeLessThan(0.15)
+  })
+
+  it('renaming gravel to dirt keeps the built-in Stages\' fingerprints (so best Times stay valid)', () => {
+    const asGravel = (d: unknown) => JSON.parse(JSON.stringify(d).replace(/"surface": ?"dirt"/g, '"surface":"gravel"'))
+    for (const d of [valley, sprint, stage1]) {
+      expect(JSON.stringify(d)).toContain('dirt')
+      expect(stageFingerprint(d)).toBe(stageFingerprint(asGravel(d)))
+    }
+    // A real change still changes it.
+    const changed = JSON.parse(JSON.stringify(valley).replace('"surface":"dirt"', '"surface":"sand"'))
+    expect(stageFingerprint(changed)).not.toBe(stageFingerprint(valley))
+  })
+
+  it('an old stage with a grass road loads it as dirt (grass is only off-road now)', () => {
+    const t = straight('grass')
     const g = makeGroundSample()
     t.query(0, 100, -1, g)
-    expect(g.wGravel).toBeCloseTo(1)
+    expect(g.wDirt).toBeCloseTo(1)
     expect(g.wGrass).toBeCloseTo(0)
     t.query(20, 100, -1, g)
     expect(g.wGrass).toBeCloseTo(1)

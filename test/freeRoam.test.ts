@@ -98,6 +98,23 @@ describe('free roam: the endless Road', () => {
     }
   })
 
+  it('passes through tarmac, dirt and sand on a long drive', () => {
+    const { fr, curr } = setup({ seed: 11 })
+    const seen = new Map<number, string[]>()
+    const take = () => {
+      for (const ch of fr.chunks) if (!seen.has(ch.id)) seen.set(ch.id, ch.points.flatMap((p) => (p.surface ? [p.surface] : [])))
+    }
+    take()
+    for (let k = 0; k < 80; k++) {
+      jump(fr, curr, 150)
+      take()
+    }
+    const changes: string[] = []
+    for (const id of [...seen.keys()].sort((a, b) => a - b)) for (const x of seen.get(id)!) if (changes.at(-1) !== x) changes.push(x)
+    expect(new Set(changes)).toEqual(new Set(['tarmac', 'dirt', 'sand']))
+    expect(changes.length).toBeGreaterThan(10)
+  })
+
   it('the same seed gives the same Road; another seed a different one', () => {
     const lay = (seed: number) => {
       const { fr, curr } = setup({ seed })

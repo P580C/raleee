@@ -9,7 +9,7 @@
     {"k":"straight"},
     {"k":"straight"},
     {"k":"bend45","t":"L"},
-    {"k":"straight","rise":2.5,"surface":"gravel"},
+    {"k":"straight","rise":2.5,"surface":"dirt"},
     {"k":"straight","rise":-2.5},
     {"k":"bend45","t":"R"},
     {"k":"small90","t":"L"},

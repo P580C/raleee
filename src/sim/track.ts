@@ -5,14 +5,17 @@
 import { smoothstep } from './math'
 import type { Obstacle } from './obstacles'
 
-/** Road surfaces. (Off the road is grass: see GroundSample.wGrass.) */
-export type SurfaceName = 'tarmac' | 'gravel'
-export const SURFACES: readonly SurfaceName[] = ['tarmac', 'gravel']
+/** Road Surfaces. (Off-road is still 'grass' in the sim: see GroundSample.wGrass.) */
+export type SurfaceName = 'tarmac' | 'dirt' | 'sand'
+export const SURFACES: readonly SurfaceName[] = ['tarmac', 'dirt', 'sand']
 
-/** A stored surface name as a road surface. Older stages may say 'grass' (no longer a road surface): that's gravel now. */
+/**
+ * A stored surface name as a road Surface: the one place old names are read. Older Stages say 'gravel'
+ * (now dirt) or even 'grass' (no longer a road Surface): both load as dirt, as does anything unknown.
+ */
 export function roadSurface(s: string | undefined): SurfaceName | undefined {
   if (!s) return undefined
-  return s === 'tarmac' ? 'tarmac' : 'gravel'
+  return s === 'tarmac' ? 'tarmac' : s === 'sand' ? 'sand' : 'dirt'
 }
 
 export interface TrackPoint {
@@ -93,12 +96,13 @@ export interface GroundSample {
   /** Distance (m) outside the nearest road edge; 0 on the road. */
   offDist: number
   wTarmac: number
-  wGravel: number
+  wDirt: number
+  wSand: number
   wGrass: number
 }
 
 export function makeGroundSample(): GroundSample {
-  return { idx: -1, s: 0, lateral: 0, height: 0, onIsland: true, roadness: 1, offDist: 0, wTarmac: 1, wGravel: 0, wGrass: 0 }
+  return { idx: -1, s: 0, lateral: 0, height: 0, onIsland: true, roadness: 1, offDist: 0, wTarmac: 1, wDirt: 0, wSand: 0, wGrass: 0 }
 }
 
 const SPACING = 1.0
@@ -155,7 +159,9 @@ export class Track {
   readonly ps: Float64Array
   /** Road surface weights per sample (blended along the track). */
   readonly wt: Float32Array
-  readonly wg: Float32Array
+  /** Surface weights per sample, blended along the Road: tarmac, dirt, sand. */
+  readonly wd: Float32Array
+  readonly ws: Float32Array
 
   // query scratch
   private _t = 0
@@ -264,8 +270,9 @@ export class Track {
 
     // Blend surfaces along the track so transitions aren't a hard line.
     this.wt = new Float32Array(n)
-    this.wg = new Float32Array(n)
-    const outs = [this.wt, this.wg]
+    this.wd = new Float32Array(n)
+    this.ws = new Float32Array(n)
+    const outs = [this.wt, this.wd, this.ws]
     for (let i = 0; i < n; i++) {
       let cnt = 0
       for (let k = -SURFACE_BLEND; k <= SURFACE_BLEND; k++) {
@@ -409,9 +416,11 @@ export class Track {
     out.roadness = roadness
     out.offDist = Math.max(0, absLat - half)
     const rt = this.wt[segA] + (this.wt[segB] - this.wt[segA]) * t
-    const rg = this.wg[segA] + (this.wg[segB] - this.wg[segA]) * t
+    const rd = this.wd[segA] + (this.wd[segB] - this.wd[segA]) * t
+    const rs = this.ws[segA] + (this.ws[segB] - this.ws[segA]) * t
     out.wTarmac = rt * roadness
-    out.wGravel = rg * roadness
+    out.wDirt = rd * roadness
+    out.wSand = rs * roadness
     out.wGrass = 1 - roadness
     if (this.junctions.length) this.junctionGround(x, z, out)
   }
@@ -443,7 +452,8 @@ export class Track {
       if (r <= out.roadness) continue
       out.roadness = r
       out.wTarmac = j.surfIdx === 0 ? r : 0
-      out.wGravel = j.surfIdx === 1 ? r : 0
+      out.wDirt = j.surfIdx === 1 ? r : 0
+      out.wSand = j.surfIdx === 2 ? r : 0
       out.wGrass = 1 - r
     }
   }

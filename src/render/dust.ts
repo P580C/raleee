@@ -1,5 +1,5 @@
 /**
- * Dust kicked up by the driven tyres on loose ground (gravel, grass, off the road). Low-poly puffs in one
+ * Dust kicked up by the driven tyres on loose ground (dirt, sand, Off-road). Low-poly puffs in one
  * instanced mesh, recycled from a fixed pool (oldest first). Puffs are opaque and flat-shaded like the
  * world: they swell, drift back and up, then shrink away instead of fading, so there's no transparency
  * sorting or overdraw. Purely visual: driven by the sim's per-wheel `dust` amounts. No allocation per frame.
@@ -23,7 +23,8 @@ const DRAG = 2.6
 /** Upward drift (m/s²): dust hangs and rises a little. */
 const LIFT = 0.8
 
-const GRAVEL_DUST = new Color('#e0c49c')
+const DIRT_DUST = new Color('#e0c49c')
+const SAND_DUST = new Color('#f2e2bc')
 const GRASS_DUST = new Color('#c9c597')
 const SMOKE = new Color('#8d8f96')
 
@@ -60,7 +61,7 @@ export class Dust {
     this.mesh.receiveShadow = true
     for (let i = 0; i < MAX; i++) {
       this.mesh.setMatrixAt(i, ZERO)
-      this.mesh.setColorAt(i, GRAVEL_DUST)
+      this.mesh.setColorAt(i, DIRT_DUST)
       this.life[i] = 1
       this.age[i] = 1
     }
@@ -97,7 +98,7 @@ export class Dust {
       this.carry[w] += d * rate * dt
       while (this.carry[w] >= 1) {
         this.carry[w] -= 1
-        this.spawn(ground[w], car, fx, fz, d, car.wheelGrass[w], w & 1 ? 1 : -1)
+        this.spawn(ground[w], car, fx, fz, d, car.wheelGrass[w], car.wheelSand[w], w & 1 ? 1 : -1)
         spawned = true
       }
     }
@@ -159,7 +160,7 @@ export class Dust {
   }
   private smokeCarry = 0
 
-  private spawn(at: Vector3, car: CarState, fx: number, fz: number, d: number, grass: number, side: number): void {
+  private spawn(at: Vector3, car: CarState, fx: number, fz: number, d: number, grass: number, sand: number, side: number): void {
     const i = this.head
     this.head = (this.head + 1) % MAX
     // Thrown back off the tyre and a little outward, carried partly along with the car.
@@ -176,7 +177,7 @@ export class Dust {
     this.life[i] = LIFE_MIN + Math.random() * (LIFE_MAX - LIFE_MIN)
     this.size[i] = (SIZE_MIN + Math.random() * (SIZE_MAX - SIZE_MIN)) * (0.6 + 0.4 * d)
     this.spin[i] = Math.random() * Math.PI * 2
-    this.c.copy(GRAVEL_DUST).lerp(GRASS_DUST, grass)
+    this.c.copy(DIRT_DUST).lerp(SAND_DUST, sand).lerp(GRASS_DUST, grass)
     this.mesh.setColorAt(i, this.c)
     this.mesh.instanceColor!.needsUpdate = true
   }

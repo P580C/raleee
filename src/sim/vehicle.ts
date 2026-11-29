@@ -141,10 +141,12 @@ export class CarState {
   stepLand = 0
   /** Ground height under each wheel: FL, FR, RL, RR. */
   readonly wheelH = new Float64Array(4)
-  /** How loose the ground under each wheel is, 0 (tarmac) .. 1 (gravel, grass, off the road). */
+  /** How loose the ground under each wheel is, 0 (tarmac) .. 1 (dirt, sand, Off-road). */
   readonly wheelLoose = new Float64Array(4)
-  /** Grass share of that loose ground (for the dust colour), 0 = all gravel. */
+  /** Off-road (grass) share of that loose ground (for the dust colour), 0 = all road. */
   readonly wheelGrass = new Float64Array(4)
+  /** Sand share of that loose ground (for the dust colour). */
+  readonly wheelSand = new Float64Array(4)
   /** Dust kicked up by each wheel, 0..1 (visual). Only driven wheels on loose ground make any. */
   readonly dust = new Float64Array(4)
 
@@ -203,6 +205,7 @@ export class CarState {
     this.wheelH.set(o.wheelH)
     this.wheelLoose.set(o.wheelLoose)
     this.wheelGrass.set(o.wheelGrass)
+    this.wheelSand.set(o.wheelSand)
     this.dust.set(o.dust)
   }
 }
@@ -497,20 +500,25 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
   let surfR = 0
   let speedFactor = 0
   let grass = 0
+  /** How much of the rear axle is on sand, 0..1 (sand slides are more forgiving). */
+  let rearSand = 0
   for (let w = 0; w < 4; w++) {
     const lon = w < 2 ? a : -b
     const lat = w & 1 ? halfTw : -halfTw
     const q = wheelQ[w]
     track.query(s.x + fx * lon + rx * lat, s.z + fz * lon + rz * lat, s.trackIdx, q)
     s.wheelH[w] = q.onIsland ? q.height : (centerQ.onIsland ? centerQ.height : s.y) - 1
-    let grip = q.wTarmac * T.tarmacGrip + q.wGravel * T.gravelGrip + q.wGrass * T.grassGrip
+    let grip = q.wTarmac * T.tarmacGrip + q.wDirt * T.dirtGrip + q.wSand * T.sandGrip + q.wGrass * T.grassGrip
     if (!q.onIsland) grip *= 0.2
-    wheelDrag[w] = q.wTarmac * T.tarmacDrag + q.wGravel * T.gravelDrag + q.wGrass * T.grassDrag
-    speedFactor += 0.25 * (q.wTarmac * T.tarmacSpeed + q.wGravel * T.gravelSpeed + q.wGrass * T.grassSpeed)
+    wheelDrag[w] = q.wTarmac * T.tarmacDrag + q.wDirt * T.dirtDrag + q.wSand * T.sandDrag + q.wGrass * T.grassDrag
+    speedFactor += 0.25 * (q.wTarmac * T.tarmacSpeed + q.wDirt * T.dirtSpeed + q.wSand * T.sandSpeed + q.wGrass * T.grassSpeed)
+    if (w >= 2) rearSand += 0.5 * q.wSand
     if (q.wGrass > 0.5) grass++
     const loose = q.onIsland ? 1 - q.wTarmac : 0
     s.wheelLoose[w] = loose
-    s.wheelGrass[w] = loose > 0.01 ? q.wGrass / (q.wGrass + q.wGravel) : 0
+    const looseSum = q.wGrass + q.wDirt + q.wSand
+    s.wheelGrass[w] = loose > 0.01 && looseSum > 0 ? q.wGrass / looseSum : 0
+    s.wheelSand[w] = loose > 0.01 && looseSum > 0 ? q.wSand / looseSum : 0
     if (w < 2) surfF += grip * 0.5
     else surfR += grip * 0.5
   }
@@ -614,7 +622,7 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
       accF -= (c.brake * T.reverseForce * Math.max(0, 1 - back * back)) / T.mass
     } else {
       if (c.throttle < 0.05) accF -= dirSign * Math.min(T.autoBrake, absVF * 1.5)
-      // Footbrake: strong, scaled by surface grip (less bite on gravel/grass), eases off at a stop.
+      // Footbrake: strong, scaled by surface grip (less bite on dirt, sand and Off-road), eases off at a stop.
       if (c.brake > 0) {
         const bite = (0.35 + 0.65 * Math.min(1, (dryF + dryR) * 0.5)) * wg
         accF -= dirSign * Math.min(c.brake * T.brakeDecel * bite, absVF * 6)
@@ -665,7 +673,7 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
       // Four-wheel drive: the front wheels pull along the nose, so throttle drags the car round the
       // corner and out of the slide (a four-wheel drift) instead of only pushing it along the slide.
       const pull = accEngine * T.awdPull
-      const accV = accF - pull - T.driftScrub * Math.abs(Math.sin(slideAngle))
+      const accV = accF - pull - T.driftScrub * (1 + T.sandRecover * rearSand) * Math.abs(Math.sin(slideAngle))
       s.vx += (ux * accV + fx * pull) * k * dt
       s.vz += (uz * accV + fz * pull) * k * dt
       let tr = T.driftTurn * clamp(u, 0, 1)
@@ -696,7 +704,8 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
     // Don't ask the nose to turn tighter than the rear can follow on grippy surfaces (that slides and
     // runs wide = understeer). Loose surfaces get more headroom so they still step out into drifts.
     if (absVF > 1) {
-      const margin = T.gripRotateCap + T.looseRotate * Math.max(0, 1 - surfR)
+      const looseShare = 1 - (1 - T.sandRotate) * rearSand
+      const margin = T.gripRotateCap + T.looseRotate * looseShare * Math.max(0, 1 - surfR)
       const cap = (margin * (T.gripRear * surfR + T.frontLatGrip * surfF) * G) / absVF
       yawGrip = clamp(yawGrip, -cap, cap)
     }
@@ -706,8 +715,10 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
     // Outside a drift, a slide straightens itself: the nose eases back toward the direction of travel.
     // Strong off-throttle; weaker on throttle so a loose car can still slide into a drift.
     if (!c.handbrake) {
-      const recover = slide * (1 - T.slideRecoverThrottle * c.throttle)
-      yawGrip += (s.pathRate - slideAngle * T.slideRecover - yawGrip) * recover
+      // Sand is forgiving: slides straighten sooner.
+      const sandEase = 1 + T.sandRecover * rearSand
+      const recover = Math.min(1, slide * (1 - T.slideRecoverThrottle * c.throttle) * sandEase)
+      yawGrip += (s.pathRate - slideAngle * T.slideRecover * sandEase - yawGrip) * recover
     }
     // In a drift the nose is held at a slide angle: bigger with more steering into the corner, and with throttle.
     const want = d * Math.max(0.05, T.driftAngle + T.driftAngleSteer * u + T.driftAngleThrottle * c.throttle)

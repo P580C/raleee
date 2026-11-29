@@ -6,7 +6,7 @@
  * Pure data and maths (no three.js). `piecesToTrackData` turns a piece list into the spline format the sim
  * already uses: points every few metres along exact arcs, so the centreline is the true geometry.
  */
-import type { JunctionData, SceneryItem, SurfaceName, TrackData, TrackPoint } from './track'
+import { roadSurface, type JunctionData, type SceneryItem, type SurfaceName, type TrackData, type TrackPoint } from './track'
 
 export type PieceKind = 'straight' | 'bend45' | 'bend90' | 'large90' | 'small90' | 'roundabout'
 /** L / R for bends; roundabouts also take S (straight on). */
@@ -205,7 +205,8 @@ export function layoutPieces(data: PieceTrackData): PieceLayout {
 
   // Lead-in: start LEAD_IN metres behind the origin, heading in.
   const h = rad(data.heading)
-  let surface: SurfaceName = data.pieces[0]?.surface ?? 'tarmac'
+  // Stored names go through roadSurface: old Stages say 'gravel' (now dirt).
+  let surface: SurfaceName = roadSurface(data.pieces[0]?.surface) ?? 'tarmac'
   const leadPts: number[] = []
   pose.x = -Math.sin(h) * LEAD_IN
   pose.z = -Math.cos(h) * LEAD_IN
@@ -214,8 +215,9 @@ export function layoutPieces(data: PieceTrackData): PieceLayout {
   walk(LEAD_IN, 0, 0, leadPts)
 
   for (const p of data.pieces) {
-    if (p.surface && p.surface !== surface) {
-      surface = p.surface
+    const ps = roadSurface(p.surface)
+    if (ps && ps !== surface) {
+      surface = ps
       points[points.length - 1].surface = surface
     }
     pieceS.push(s)
@@ -343,8 +345,8 @@ export function parsePieces(src: string): Piece[] {
   const out: Piece[] = []
   let surface: SurfaceName | undefined
   for (const tok of src.trim().split(/\s+/)) {
-    if (tok === 'tarmac' || tok === 'gravel') {
-      surface = tok
+    if (tok === 'tarmac' || tok === 'dirt' || tok === 'sand' || tok === 'gravel') {
+      surface = roadSurface(tok)
       continue
     }
     const m = /^(S|L45|R45|L90|R90|LL|RL|LS|RS|OL|OS|OR)([\^v]*)$/.exec(tok)
