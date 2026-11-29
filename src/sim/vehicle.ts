@@ -221,6 +221,83 @@ function collideObstacles(s: CarState, obstacles: Obstacle[]): void {
   }
 }
 
+/**
+ * Two cars touching: each car is two circles on its centreline (as against Scenery). Overlapping circles
+ * are pushed apart and an equal-mass impulse (restitution, no friction) is applied at the contact, so a
+ * shunt from behind pushes the car ahead on and an off-centre hit spins them. A `fixed` car (one that
+ * has Crashed and stays where it stopped) doesn't move and takes the whole hit like Scenery. The closing
+ * speed along the contact normal is the impact for both cars (hitImpact), so a hard enough hit Crashes both.
+ */
+export function collideCars(a: CarState, b: CarState, aFixed = false, bFixed = false): void {
+  if (aFixed && bFixed) return
+  if (Math.abs(a.y - b.y) > 1.5) return // one is in the air over the other
+  const reach = 2 * (T.carCircleOffset + T.carRadius)
+  if (Math.abs(a.x - b.x) > reach || Math.abs(a.z - b.z) > reach) return
+  const k2 = T.carGyration * T.carGyration
+  const ia = aFixed ? 0 : 1
+  const ib = bFixed ? 0 : 1
+  const R2 = 2 * T.carRadius
+  for (let ca = 0; ca < 2; ca++) {
+    for (let cb = 0; cb < 2; cb++) {
+      const offA = ca === 0 ? T.carCircleOffset : -T.carCircleOffset
+      const offB = cb === 0 ? T.carCircleOffset : -T.carCircleOffset
+      const ax = a.x + Math.sin(a.heading) * offA
+      const az = a.z + Math.cos(a.heading) * offA
+      const bx = b.x + Math.sin(b.heading) * offB
+      const bz = b.z + Math.cos(b.heading) * offB
+      let dx = ax - bx
+      let dz = az - bz
+      const d2 = dx * dx + dz * dz
+      if (d2 >= R2 * R2) continue
+      const d = Math.sqrt(d2)
+      if (d < 1e-6) {
+        dx = 1
+        dz = 0
+      } else {
+        dx /= d
+        dz /= d
+      }
+      // Normal from b to a; push apart by inverse mass.
+      const depth = R2 - d
+      const share = depth / (ia + ib)
+      a.x += dx * share * ia
+      a.z += dz * share * ia
+      b.x -= dx * share * ib
+      b.z -= dz * share * ib
+      // Contact point halfway between the circle centres.
+      const px = (ax + bx) * 0.5
+      const pz = (az + bz) * 0.5
+      const rax = px - a.x
+      const raz = pz - a.z
+      const rbx = px - b.x
+      const rbz = pz - b.z
+      const wa = -a.yawRate
+      const wb = -b.yawRate
+      const vax = a.vx + wa * raz
+      const vaz = a.vz - wa * rax
+      const vbx = b.vx + wb * rbz
+      const vbz = b.vz - wb * rbx
+      const vn = (vax - vbx) * dx + (vaz - vbz) * dz
+      if (vn >= 0) continue
+      const rna = raz * dx - rax * dz
+      const rnb = rbz * dx - rbx * dz
+      const j = (-(1 + T.hitRestitution) * vn) / (ia + ib + (ia * rna * rna) / k2 + (ib * rnb * rnb) / k2)
+      a.vx += dx * j * ia
+      a.vz += dz * j * ia
+      a.yawRate = -(wa + (rna * j * ia) / k2)
+      b.vx -= dx * j * ib
+      b.vz -= dz * j * ib
+      b.yawRate = -(wb - (rnb * j * ib) / k2)
+      a.hitImpact = Math.max(a.hitImpact, -vn)
+      b.hitImpact = Math.max(b.hitImpact, -vn)
+      if (-vn > 4) {
+        a.driftAmt *= 0.4
+        b.driftAmt *= 0.4
+      }
+    }
+  }
+}
+
 /** Put the car at rest on the centreline at sample `idx`, facing along the track. */
 export function placeCar(s: CarState, track: Track, idx: number): void {
   const i = clamp(Math.round(idx), 0, track.n - 1)

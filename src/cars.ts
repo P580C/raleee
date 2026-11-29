@@ -14,6 +14,10 @@ export interface CarDef {
   blurb: string
   /** Menu card swatch: body, roof / band, trim. */
   swatch: [string, string, string]
+  /** The Class it races in (Championships are for one Class each). */
+  carClass: string
+  /** Price in the shop. */
+  price: number
   /** 1..5 bars on the menu card. */
   stats: { power: number; grip: number; drift: number }
   buildShell: (wheelZF: number, wheelZR: number, wheelR: number) => Group
@@ -32,6 +36,8 @@ export const CARS: CarDef[] = [
     id: 'coupe',
     name: 'Group B Coupe',
     blurb: '4WD rally weapon. Big grip, throttle pulls it round.',
+    carClass: 'Group B',
+    price: 30000,
     swatch: [CAR_COLORS.body, CAR_COLORS.yellow, CAR_COLORS.red],
     stats: { power: 5, grip: 5, drift: 3 },
     buildShell: buildCarShell,
@@ -48,6 +54,8 @@ export const CARS: CarDef[] = [
     id: 'hatch',
     name: 'Retro Hatch',
     blurb: 'The original. Rear-drive, light and tail-happy.',
+    carClass: 'Clubman',
+    price: 0,
     swatch: [HATCH_COLORS.body, HATCH_COLORS.cream, HATCH_COLORS.black],
     stats: { power: 3, grip: 3, drift: 5 },
     buildShell: buildHatchShell,
@@ -62,6 +70,9 @@ export const CARS: CarDef[] = [
     tuning: { awdPull: 0, driveFront: 0, engineForce: 17000, topSpeed: 52, gripFront: 1.7, gripRear: 1.85, slideGrip: 0.8, frontLatGrip: 0, handbrakeFrontGrip: 0 },
   },
 ]
+
+/** The car you start with. */
+export const STARTING_CAR = 'hatch'
 
 export function carById(id: string | null | undefined): CarDef {
   return CARS.find((c) => c.id === id) ?? CARS[0]

@@ -16,6 +16,10 @@ export interface MenuActions {
   edit(trackId: string | null): void
   /** Best Time on a Stage with a car, or null if not driven yet (or the Stage changed since). */
   bestFor(trackId: string, carId: string): number | null
+  /** Open Championship mode. */
+  championship(): void
+  /** Whether you own a car (Time Trial offers only the cars you own). */
+  owns(carId: string): boolean
 }
 
 const ISO = Math.SQRT1_2
@@ -112,7 +116,7 @@ export class Menu {
       <div class="menu-panel">
         <div class="menu-modes">
           <button class="mode sel">TIME TRIAL</button>
-          <button class="mode" disabled>CHAMPIONSHIP<small>COMING SOON</small></button>
+          <button class="mode mode-champ">CHAMPIONSHIP</button>
           <button class="mode" disabled>FREE ROAM<small>COMING SOON</small></button>
         </div>
         <h3>STAGE</h3>
@@ -130,6 +134,7 @@ export class Menu {
     this.carsEl = el.querySelector('.menu-cars')!
     this.editBtn = el.querySelector('.menu-edit')!
     el.querySelector('.menu-race')!.addEventListener('click', () => act.race())
+    el.querySelector('.mode-champ')!.addEventListener('click', () => act.championship())
     this.editBtn.addEventListener('click', () => {
       const t = listTracks().find((x) => x.id === this.trackId)
       act.edit(t && isPieceTrack(t.source) ? t.id : null)
@@ -185,7 +190,7 @@ export class Menu {
 
   private renderCars(): void {
     this.carsEl.innerHTML = ''
-    for (const car of CARS) {
+    for (const car of CARS.filter((c) => this.act.owns(c.id))) {
       const c = document.createElement('button')
       c.className = 'card car-card' + (car.id === this.carId ? ' sel' : '')
       c.innerHTML = `${carSvg(car)}<b>${car.name}</b><small>${car.blurb}</small>

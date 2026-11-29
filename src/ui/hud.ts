@@ -3,6 +3,21 @@
  * split pop-ups, the finish and CRASHED screens, the fade overlay and the debug perf line.
  */
 import type { RunResult, Split } from '../sim/timeTrial'
+import type { TimeOfDay, Weather } from '../sim/weather'
+
+const WEATHER_LABELS: Record<Weather, string> = { clear: '☀ CLEAR', rain: '☂ RAIN', snow: '❄ SNOW', fog: '≋ FOG' }
+
+/** Conditions as the HUD shows them: ☀ CLEAR, ☾ NIGHT · ☂ RAIN … */
+export function conditionsLabel(w: Weather, time: TimeOfDay): string {
+  const label = WEATHER_LABELS[w]
+  return time === 'night' ? (w === 'clear' ? '☾ NIGHT' : `☾ NIGHT · ${label}`) : label
+}
+
+/** 1ST, 2ND, 3RD, 4TH … */
+export function ordinal(n: number): string {
+  const s = n % 100 >= 11 && n % 100 <= 13 ? 'TH' : (['TH', 'ST', 'ND', 'RD'][n % 10] ?? 'TH')
+  return `${n}${s}`
+}
 
 /** A signed Time difference: +0.42 / -1.07. */
 export function formatDelta(d: number): string {
@@ -32,6 +47,7 @@ export class Hud {
   private acc = 0
   private readonly els: HTMLElement[] = []
   private readonly backEl: HTMLButtonElement
+  private readonly restartEl: HTMLButtonElement
   private readonly weatherEl: HTMLDivElement
 
   constructor(
@@ -85,6 +101,7 @@ export class Hud {
       this.onRestart()
     })
     parent.appendChild(restart)
+    this.restartEl = restart
 
     const back = document.createElement('button')
     back.className = 'hud-back'
@@ -126,6 +143,11 @@ export class Hud {
     this.backEl.textContent = label
   }
 
+  /** The restart button (hidden in Championship: there's no retry). */
+  setRestartVisible(v: boolean): void {
+    this.restartEl.style.display = v ? '' : 'none'
+  }
+
   /** Today's weather, under the timer. */
   setWeather(label: string): void {
     this.weatherEl.textContent = label
@@ -156,10 +178,12 @@ export class Hud {
   }
 
   /** A split pop-up under the Time for about 2 s: green ahead of the best, red behind. */
-  showSplit(index: number, split: Split): void {
+  showSplit(index: number, split: Split, place = 0): void {
     const d = split.delta
     const cls = d === null ? '' : d < 0 ? 'ahead' : 'behind'
-    this.splitEl.innerHTML = `<span>SPLIT ${index + 1}</span> ${formatTime(split.time)}${d === null ? '' : ` <em class="${cls}">${formatDelta(d)}</em>`}`
+    this.splitEl.innerHTML =
+      `<span>SPLIT ${index + 1}</span> ${formatTime(split.time)}${d === null ? '' : ` <em class="${cls}">${formatDelta(d)}</em>`}` +
+      (place ? ` <span class="place">${ordinal(place)}</span>` : '')
     this.splitEl.classList.add('on')
     this.splitTimer = 2
   }

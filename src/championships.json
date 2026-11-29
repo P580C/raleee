@@ -1,0 +1,49 @@
+[
+  {
+    "id": "clubman",
+    "name": "Clubman Cup",
+    "carClass": "Clubman",
+    "unlockedBy": null,
+    "rounds": [
+      { "stage": "sprint", "weather": "clear", "timeOfDay": "day" },
+      { "stage": "valley", "weather": "rain", "timeOfDay": "day" },
+      { "stage": "classic", "weather": "fog", "timeOfDay": "day" }
+    ],
+    "prizes": [4000, 3000, 2200, 1700, 1300, 1000, 800, 600, 400, 200],
+    "field": [
+      { "id": "malmqvist", "name": "Sten Malmqvist", "skill": 0.85, "livery": "#e8e3d3" },
+      { "id": "korpela", "name": "Juha Korpela", "skill": 0.7, "livery": "#3f6fb3" },
+      { "id": "moreau", "name": "Didier Moreau", "skill": 0.6, "livery": "#f2c94c" },
+      { "id": "valcarcel", "name": "Rosa Valcárcel", "skill": 0.75, "livery": "#2f8f5b" },
+      { "id": "albrecht", "name": "Hans Albrecht", "skill": 0.5, "livery": "#d8d8de" },
+      { "id": "ferraro", "name": "Gianni Ferraro", "skill": 0.4, "livery": "#c0392b" },
+      { "id": "rinne", "name": "Kaisa Rinne", "skill": 0.55, "livery": "#7b5ea7" },
+      { "id": "bramwell", "name": "Colin Bramwell", "skill": 0.3, "livery": "#3a3d46" },
+      { "id": "duarte", "name": "Elena Duarte", "skill": 0.2, "livery": "#e67e22" }
+    ]
+  },
+  {
+    "id": "groupb",
+    "name": "Group B Series",
+    "carClass": "Group B",
+    "unlockedBy": "clubman",
+    "rounds": [
+      { "stage": "valley", "weather": "clear", "timeOfDay": "night" },
+      { "stage": "classic", "weather": "snow", "timeOfDay": "day" },
+      { "stage": "sprint", "weather": "rain", "timeOfDay": "night" },
+      { "stage": "valley", "weather": "fog", "timeOfDay": "day" }
+    ],
+    "prizes": [9000, 7000, 5500, 4500, 3500, 2800, 2200, 1600, 1000, 500],
+    "field": [
+      { "id": "lindqvist", "name": "Per Lindqvist", "skill": 0.95, "livery": "#f4f1e8" },
+      { "id": "tavernier", "name": "Luc Tavernier", "skill": 0.9, "livery": "#1f4e8c" },
+      { "id": "hakala", "name": "Tuomo Hakala", "skill": 0.85, "livery": "#d4382c" },
+      { "id": "bianchi", "name": "Marco Bianchi", "skill": 0.8, "livery": "#e2b12f" },
+      { "id": "keller", "name": "Ute Keller", "skill": 0.75, "livery": "#2c2d33" },
+      { "id": "oconnell", "name": "Declan O'Connell", "skill": 0.7, "livery": "#3d9a5f" },
+      { "id": "sorensen", "name": "Mette Sørensen", "skill": 0.65, "livery": "#c7c9d1" },
+      { "id": "almeida", "name": "Rui Almeida", "skill": 0.6, "livery": "#8e44ad" },
+      { "id": "novak", "name": "Pavel Novák", "skill": 0.5, "livery": "#e67e22" }
+    ]
+  }
+]

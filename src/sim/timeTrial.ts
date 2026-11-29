@@ -13,18 +13,10 @@
 import { tuning as T } from '../tuning'
 import { wrapAngle } from './math'
 import type { Track } from './track'
-import { CarState, placeCar, type Controls } from './vehicle'
+import { CarRun, ResetFade, StageCourse } from './carRun'
+import { placeCar, type CarState, type Controls } from './vehicle'
 import type { TimeOfDay, Weather } from './weather'
 
-const FALL_RESET = 1.0
-const STUCK_RESET = 1.5
-const FADE_OUT = 0.22
-const FADE_IN = 0.3
-/** Checkpoints are spaced about this far apart along the Road (m), at least MIN_CHECKPOINTS per Stage. */
-const CHECKPOINT_SPACING = 300
-const MIN_CHECKPOINTS = 2
-/** A checkpoint (or the finish) only counts when crossed: within this far past it (m). */
-const CROSS_WINDOW = 40
 /** Ghost samples per second. */
 export const GHOST_RATE = 20
 /** Numbers per Ghost sample: x, y, z, heading, roll, pitch. */
@@ -118,54 +110,56 @@ export class TimeTrialRun {
   phase: RunPhase = 'countdown'
   /** Countdown beat showing: 3, 2, 1, then 0 = GO (from GO on). */
   beat = 3
-  /** The Time (s): from GO to the finish (stops there). */
-  time = 0
   /** Seconds since GO; keeps running after the finish or a Crash (for the Ghost). 0 before GO. */
   sinceGo = 0
   readonly splits: Split[] = []
-  /** Furthest distance covered along the Stage from the start line (m). */
-  distance = 0
   /** The best record for this Stage and car when the run started (null if none). */
   best: TrialRecord | null = null
   result: RunResult | null = null
-  /** Black fade over the screen (0..1) for restarts and auto-resets. */
-  fade = 0
-  /** Checkpoint positions: distance from the start line (m), in order. */
-  readonly checkpoints: number[]
-  /** Distance from the start line to the finish line (m). */
-  readonly length: number
 
-  private readonly track: Track
+  private readonly course: StageCourse
+  private readonly car: CarRun
   private readonly prev: CarState
   private readonly curr: CarState
   private readonly store: RecordStore
   private readonly stageId: string
   private readonly fingerprint: string
   private readonly onTeleport?: () => void
-  private readonly startS: number
+  private readonly fader = new ResetFade()
   private countdownT = 0
-  private nextCheckpoint = 0
-  private lastProgress = 0
   private ghost: number[] = []
   private nextSample = 0
-  private fallT = 0
-  private stuckT = 0
-  private resetPhase: 'drive' | 'out' | 'in' = 'drive'
-  private pendingIdx = 0
 
   constructor(o: TimeTrialOptions) {
-    this.track = o.track
+    this.course = new StageCourse(o.track)
+    this.car = new CarRun(this.course)
     this.prev = o.prev
     this.curr = o.curr
     this.store = o.store
     this.stageId = o.stageId
     this.fingerprint = o.fingerprint
     this.onTeleport = o.onTeleport
-    this.startS = o.track.ps[o.track.startIdx]
-    this.length = o.track.closed ? o.track.length : o.track.finishS - this.startS
-    const n = Math.max(MIN_CHECKPOINTS, Math.floor(this.length / CHECKPOINT_SPACING))
-    this.checkpoints = []
-    for (let k = 1; k <= n; k++) this.checkpoints.push((this.length * k) / (n + 1))
+  }
+
+  /** The Time (s): from GO to the finish (stops there). */
+  get time(): number {
+    return this.car.total
+  }
+  /** Furthest distance covered along the Stage from the start line (m). */
+  get distance(): number {
+    return this.car.distance
+  }
+  /** Checkpoint positions: distance from the start line (m), in order. */
+  get checkpoints(): readonly number[] {
+    return this.course.checkpoints
+  }
+  /** Distance from the start line to the finish line (m). */
+  get length(): number {
+    return this.course.length
+  }
+  /** Black fade over the screen (0..1) for restarts and auto-resets. */
+  get fade(): number {
+    return this.fader.fade
   }
 
   /** Back to the start line and the countdown, with this Stage and car's current best. */
@@ -173,20 +167,16 @@ export class TimeTrialRun {
     this.phase = 'countdown'
     this.beat = 3
     this.countdownT = 0
-    this.time = 0
     this.sinceGo = 0
     this.splits.length = 0
-    this.distance = 0
-    this.nextCheckpoint = 0
-    this.lastProgress = 0
+    this.car.clear()
     this.ghost = []
     this.nextSample = 0
     this.result = null
     const rec = this.store.get(this.stageId, this.carId)
     this.best = rec && rec.fingerprint === this.fingerprint ? rec : null
-    this.teleport(this.track.startIdx)
-    this.resetPhase = 'in'
-    this.fade = 0.6
+    this.teleport(this.course.track.startIdx)
+    this.fader.in(0.6)
   }
 
   /** Called every sim step, before stepCar: the car can't move before GO, or after the finish or a Crash. */
@@ -200,7 +190,6 @@ export class TimeTrialRun {
 
   /** Called every sim step, after stepCar, with that step's (filtered) controls. */
   stepRules(c: Controls, dt: number): void {
-    const s = this.curr
     if (this.phase === 'countdown') {
       this.countdownT += dt
       const beatLen = T.countdownBeat
@@ -209,103 +198,47 @@ export class TimeTrialRun {
       return
     }
     this.sinceGo += dt
-    if (this.phase === 'crashed') {
-      // Stopped where it hit.
-      s.vx = s.vz = s.yawRate = 0
-      return
-    }
+    const ev = this.car.step(this.curr, c, dt, !this.fader.busy)
     if (this.phase !== 'running') return
-    this.time += dt
-
-    // A heavy impact this step (the sim keeps the biggest since it was last cleared) is a Crash.
-    if (s.hitImpact > T.crashImpact) {
+    if (ev === 'crash') {
       this.phase = 'crashed'
-      s.vx = s.vz = s.yawRate = 0
       return
     }
-
     this.recordGhost()
-    this.progress()
-    if (this.phase !== 'running') return
-
-    // Auto-reset when fallen off or stuck (Time keeps running).
-    if (this.resetPhase !== 'drive') return
-    this.fallT = !s.onIsland || s.y < s.groundY - 1.5 ? this.fallT + dt : 0
-    this.stuckT = c.throttle > 0.5 && s.speed < 1.5 && s.grounded ? this.stuckT + dt : 0
-    if (this.fallT > FALL_RESET || this.stuckT > STUCK_RESET || s.y < -40) {
-      this.resetPhase = 'out'
-      this.pendingIdx = s.trackIdx
-    }
+    if (ev === 'split') {
+      const i = this.car.splits.length - 1
+      const t = this.car.splits[i]
+      const bestSplit = this.best?.splits[i]
+      this.splits.push({ time: t, delta: bestSplit !== undefined ? t - bestSplit : null })
+    } else if (ev === 'finish') this.finish()
+    else if (ev === 'reset') this.fader.out()
   }
 
   /** Called every rendered frame with real elapsed time: fades for resets. */
   frame(dt: number): void {
-    if (this.resetPhase === 'out') {
-      this.fade = Math.min(1, this.fade + dt / FADE_OUT)
-      if (this.fade >= 1) {
-        // Step back a few metres so we never respawn on a ramp lip.
-        const n = this.track.n
-        const idx = this.track.closed ? (this.pendingIdx - 4 + n) % n : Math.max(0, this.pendingIdx - 4)
-        this.teleport(idx)
-        this.resetPhase = 'in'
-      }
-    } else if (this.resetPhase === 'in') {
-      this.fade = Math.max(0, this.fade - dt / FADE_IN)
-      if (this.fade <= 0) this.resetPhase = 'drive'
-    }
+    this.fader.frame(dt, () => {
+      this.teleport(this.car.resetIdx)
+      this.car.placed()
+    })
   }
 
   private go(): void {
     this.phase = 'running'
     this.beat = 0
-    this.time = 0
     this.sinceGo = 0
+    this.car.start()
     this.recordGhost()
-  }
-
-  /** Distance from the start line along the Road (wraps on a closed Stage). */
-  private progressOf(s: CarState): number {
-    const raw = s.trackS - this.startS
-    if (!this.track.closed) return raw
-    const L = this.track.length
-    return ((raw % L) + L) % L
-  }
-
-  /** Checkpoints, distance covered and the finish. */
-  private progress(): void {
-    const s = this.curr
-    const p = this.progressOf(s)
-    const near = s.onIsland && !s.offTrack
-    const cps = this.checkpoints
-    if (near && this.nextCheckpoint < cps.length) {
-      const cp = cps[this.nextCheckpoint]
-      if (p >= cp && p < cp + CROSS_WINDOW) {
-        const bestSplit = this.best?.splits[this.nextCheckpoint]
-        this.splits.push({ time: this.time, delta: bestSplit !== undefined ? this.time - bestSplit : null })
-        this.nextCheckpoint++
-      }
-    }
-    // Distance covered: only counts while the checkpoints are being passed in order.
-    const ceiling = this.nextCheckpoint < cps.length ? cps[this.nextCheckpoint] + CROSS_WINDOW : this.length
-    if (p <= ceiling) this.distance = Math.max(this.distance, Math.min(p, this.length))
-    if (near && this.nextCheckpoint >= cps.length) {
-      const crossed = this.track.closed
-        ? this.lastProgress - p > this.length / 2 // wrapped past the start/finish line
-        : p >= this.length && p < this.length + CROSS_WINDOW
-      if (crossed) this.finish()
-    }
-    this.lastProgress = p
   }
 
   private finish(): void {
     this.phase = 'finished'
-    this.distance = this.length
+    const time = this.car.total
     const prevBest = this.best ? this.best.time : null
-    const newBest = prevBest === null || this.time < prevBest
-    this.result = { time: this.time, best: prevBest, delta: prevBest === null ? null : this.time - prevBest, newBest }
+    const newBest = prevBest === null || time < prevBest
+    this.result = { time, best: prevBest, delta: prevBest === null ? null : time - prevBest, newBest }
     if (newBest && this.save) {
       this.store.put(this.stageId, this.carId, {
-        time: this.time,
+        time,
         splits: this.splits.map((sp) => sp.time),
         ghost: this.ghost,
         conditions: { ...this.conditions },
@@ -317,7 +250,7 @@ export class TimeTrialRun {
 
   /** Sample the car's pose for the Ghost at GHOST_RATE (evenly spaced from GO). */
   private recordGhost(): void {
-    if (this.time + 1e-9 < this.nextSample) return
+    if (this.car.time + 1e-9 < this.nextSample) return
     const s = this.curr
     const r2 = (v: number) => Math.round(v * 100) / 100
     const r3 = (v: number) => Math.round(v * 1000) / 1000
@@ -326,10 +259,8 @@ export class TimeTrialRun {
   }
 
   private teleport(idx: number): void {
-    placeCar(this.curr, this.track, idx)
+    placeCar(this.curr, this.course.track, idx)
     this.prev.copyFrom(this.curr)
-    this.fallT = 0
-    this.stuckT = 0
     this.onTeleport?.()
   }
 }

@@ -1,6 +1,12 @@
 import './style.css'
 import type { Group, InstancedMesh } from 'three'
-import { applyCarTuning, carById, type CarDef } from './cars'
+import { applyCarTuning, carById, CARS, STARTING_CAR, type CarDef } from './cars'
+import championshipData from './championships.json'
+import { LocalProgressStore } from './progress'
+import { CompetitorViews } from './render/competitorViews'
+import { Marshals } from './render/marshals'
+import { ChampionshipSession, type ChampionshipDef, type RoundRun } from './sim/championship'
+import { ChampionshipUi } from './ui/championshipUi'
 import { Editor } from './editor/editor'
 import { haptic } from './input/haptics'
 import { Input } from './input/input'
@@ -24,7 +30,7 @@ import { findTrack, listTracks, trackDataOf } from './tracks/registry'
 import { loadTuningOverrides } from './tuning'
 import { createDebugPanel } from './ui/debugPanel'
 import { FpsMeter } from './ui/fpsMeter'
-import { Hud } from './ui/hud'
+import { conditionsLabel as conditionsLabelOf, Hud } from './ui/hud'
 import { Menu } from './ui/menu'
 import { loadSettings, settings } from './ui/settings'
 
@@ -87,12 +93,11 @@ fpsMeter?.setLabel(lookName())
 rig.shakeEnabled = settings.cameraShake
 
 const weatherView = new WeatherView(scene, app, lighting)
-const WEATHER_LABELS: Record<Weather, string> = { clear: '☀ CLEAR', rain: '☂ RAIN', snow: '❄ SNOW', fog: '≋ FOG' }
 /** ?weather=clear|rain|snow|fog and ?time=day|night force them (testing). */
 const forceWeather = params.get('weather')
 const forceTime = params.get('time')
 /** The Conditions as the HUD and finish screen show them. */
-let conditionsLabel = WEATHER_LABELS.clear
+let conditionsLabel = conditionsLabelOf('clear', 'day')
 /** Set the weather and time of day for this race (sim grip + look + HUD). A clear day outside races. */
 function setWeather(w: Weather, time: TimeOfDay = 'day'): void {
   weatherView.set(w, time)
@@ -100,13 +105,23 @@ function setWeather(w: Weather, time: TimeOfDay = 'day'): void {
   ghost.setLightLevel(weatherView.lightLevel)
   if (track) track.weatherGrip = weatherGrip(w)
   if (run) run.conditions = { weather: w, timeOfDay: time }
-  const label = WEATHER_LABELS[w]
-  conditionsLabel = time === 'night' ? (w === 'clear' ? '☾ NIGHT' : `☾ NIGHT · ${label}`) : label
+  conditionsLabel = conditionsLabelOf(w, time)
   hud.setWeather(conditionsLabel)
 }
 
 /** Best Times and Ghosts, per Stage and car. */
 const records = new LocalRecordStore()
+
+/** Championship mode: progress (money, owned cars, unlocks, the season in progress) and Rounds. */
+const session = new ChampionshipSession({
+  championships: championshipData as ChampionshipDef[],
+  cars: CARS.map((c) => ({ id: c.id, carClass: c.carClass, price: c.price })),
+  store: new LocalProgressStore(),
+  rand: Math.random,
+  startingCar: STARTING_CAR,
+})
+// Time Trial offers only the cars you own (a ?car= link may still pick any, for testing).
+if (!params.get('car') && !session.owns(selection.car)) selection.car = STARTING_CAR
 
 const input = new Input(app)
 const hud = new Hud(app, () => input.requestRestart(), () => back(), debug)
@@ -225,7 +240,7 @@ function loadStage(id: string, force = false): void {
 loadStage(selection.track)
 
 // ── Modes: menu → race, menu ↔ editor → test drive ─────────────────────
-type Mode = 'menu' | 'race' | 'editor'
+type Mode = 'menu' | 'race' | 'editor' | 'champ' | 'round'
 let mode: Mode = 'menu'
 /** Test-driving from the editor: the back button returns there. */
 let testingFrom: string | null = null
@@ -248,7 +263,98 @@ const menu = new Menu(app, {
     const rec = records.get(trackId, carId)
     return entry && rec && rec.fingerprint === stageFingerprint(entry.source) ? rec.time : null
   },
+  championship: () => openChampionship(),
+  owns: (carId) => session.owns(carId),
 })
+
+// ── Championship: screens, the Round being driven, Competitors' cars and Marshals ──
+let round: RoundRun | null = null
+/** Splits already shown in this Round, and whether the time sheet is up. */
+let roundSplits = 0
+let sheetShown = false
+/** Paused behind the "leave the Round?" confirm. */
+let roundPaused = false
+const competitorViews = new CompetitorViews(scene, (o) => lighting.prepareObject(o))
+const marshals = new Marshals(scene)
+const champUi = new ChampionshipUi(app, session, CARS, (id) => findTrack(id)?.name ?? id, {
+  menu: () => showMenu(),
+  startRound: () => startRound(),
+  skip() {
+    if (!round) return
+    round.skip()
+    champUi.showSheet(round)
+  },
+  closeRound: () => closeRound(),
+  retire() {
+    if (!round) return
+    round.retire()
+    roundPaused = false
+    sheetShown = true
+    champUi.showSheet(round)
+  },
+  resume() {
+    roundPaused = false
+    champUi.hide()
+  },
+})
+
+function openChampionship(): void {
+  mode = 'champ'
+  menu.hide()
+  setRaceUi(false)
+  hud.hideResult()
+  champUi.showList()
+}
+
+/** Drive the next Round: its Stage, Conditions and your entered car. */
+function startRound(): void {
+  const r = session.nextRound
+  const season = session.progress.season
+  if (!r || !season) return
+  champUi.hide()
+  mode = 'round'
+  if (carDef.id !== season.carId) setCar(carById(season.carId))
+  loadStage(r.stage, true)
+  setWeather(r.weather, r.timeOfDay)
+  round = session.startRound(track, prev, curr, () => {
+    carView.update(curr, curr, 1)
+    rig.snap(curr.x, curr.y, curr.z)
+    skids.breakAll()
+    dust.clear()
+  })
+  const classCar = CARS.find((c) => c.carClass === session.current!.carClass) ?? carDef
+  competitorViews.setRound(round, classCar, weatherView.lightLevel, weatherView.beams)
+  marshals.clear()
+  if (trackGroup) trackGroup.visible = true
+  if (sceneryGroup) sceneryGroup.visible = true
+  carView.root.visible = true
+  skids.mesh.visible = true
+  skids.clear()
+  dust.clear()
+  ghost.setRecord(null)
+  hud.hideResult()
+  hud.setBackLabel('MENU')
+  hud.setRestartVisible(false)
+  setRaceUi(true)
+  roundSplits = 0
+  sheetShown = false
+  roundPaused = false
+  input.consumeRestart()
+  input.consumeBack()
+}
+
+/** Score the finished Round and show the result. */
+function closeRound(): void {
+  if (!round) return
+  const outcome = session.closeRound()
+  round = null
+  competitorViews.clear()
+  marshals.clear()
+  mode = 'champ'
+  setRaceUi(false)
+  setWeather('clear')
+  champUi.showResult(outcome)
+}
 
 const editor = new Editor(app, {
   scene,
@@ -280,6 +386,13 @@ function showMenu(fromEditor = false): void {
   mode = 'menu'
   testingFrom = null
   setRaceUi(false)
+  champUi.hide()
+  round = null
+  competitorViews.clear()
+  marshals.clear()
+  hud.setRestartVisible(true)
+  if (!session.owns(selection.car)) selection.car = STARTING_CAR
+  if (carDef.id !== selection.car) setCar(carById(selection.car))
   loadStage(selection.track, fromEditor)
   setWeather('clear')
   if (sceneryGroup) sceneryGroup.visible = true
@@ -302,6 +415,7 @@ function startRace(fromEditor = false): void {
   carView.root.visible = true
   skids.mesh.visible = true
   hud.setBackLabel(testingFrom ? 'EDIT' : 'MENU')
+  hud.setRestartVisible(true)
   setRaceUi(true)
   run.carId = carDef.id
   // Editor test drives don't save best Times or Ghosts.
@@ -343,8 +457,16 @@ function openEditor(trackId: string | null): void {
   editor.open(trackId)
 }
 
-/** HUD back button / Escape: from a test drive back to the editor, otherwise to the menu. */
+/** HUD back button / Escape: from a test drive back to the editor, otherwise to the menu. In a
+ *  Championship Round it asks first (leaving counts as a Crash). */
 function back(): void {
+  if (mode === 'round') {
+    if (round && (round.phase === 'countdown' || round.phase === 'driving')) {
+      roundPaused = true
+      champUi.confirmRetire()
+    }
+    return
+  }
   if (mode !== 'race') return
   if (testingFrom) openEditor(testingFrom)
   else showMenu()
@@ -388,20 +510,27 @@ function frame(now: number): void {
   if (mode === 'race') {
     if (input.consumeBack()) back()
     if (input.consumeRestart()) restartRun()
+  } else if (mode === 'round') {
+    if (input.consumeBack()) back()
+    input.consumeRestart() // no retries in Championship
   }
-  if (mode === 'race') {
+  if ((mode === 'race' || mode === 'round') && !(mode === 'round' && (!round || roundPaused))) {
     // Fixed-timestep simulation; render interpolates between the last two states.
     const simStart = performance.now()
     acc += dt
     while (acc >= SIM_DT) {
-      prev.copyFrom(curr)
-      run.filterControls(c)
-      stepCar(curr, c, track, SIM_DT)
-      run.stepRules(c, SIM_DT)
+      if (mode === 'round') round!.step(c, SIM_DT)
+      else {
+        prev.copyFrom(curr)
+        run.filterControls(c)
+        stepCar(curr, c, track, SIM_DT)
+        run.stepRules(c, SIM_DT)
+      }
       acc -= SIM_DT
     }
     simMs = performance.now() - simStart
-    run.frame(dt)
+    if (mode === 'round') round!.frame(dt)
+    else run.frame(dt)
 
     // Feedback events.
     if (curr.landImpact > 0) {
@@ -427,21 +556,41 @@ function frame(now: number): void {
     rig.update(dt, carView.pos.x, carView.pos.y, carView.pos.z, curr.vx, curr.vz)
     weatherView.update(dt, rig.camera, carView.pos, carView.root.rotation.y)
     hud.setSpeed(curr.speed)
-    hud.setTime(run.time)
-    hud.setFade(run.fade)
-    hud.setCountdown(run.phase === 'countdown', run.beat, run.sinceGo)
-    while (shownSplits < run.splits.length) hud.showSplit(shownSplits, run.splits[shownSplits++])
     hud.tick(dt)
-    if (!endShown && (run.phase === 'finished' || run.phase === 'crashed')) {
-      endShown = true
-      const backLabel = testingFrom ? 'EDIT' : 'MENU'
-      if (run.phase === 'finished') hud.showFinish(run.result!, conditionsLabel, backLabel)
-      else {
-        hud.showCrashed(run.distance, run.length, backLabel)
-        haptic(80)
+    if (mode === 'round') {
+      const r = round!
+      const me = r.player.run
+      competitorViews.update(r, alpha, carView.pos.x, carView.pos.z)
+      marshals.update(r, track, dt)
+      hud.setTime(me.total)
+      hud.setFade(r.fade)
+      hud.setCountdown(r.phase === 'countdown', r.beat, r.sinceGo)
+      while (roundSplits < me.splits.length) {
+        hud.showSplit(roundSplits, { time: me.splits[roundSplits], delta: null }, r.playerPlaceAt(roundSplits))
+        roundSplits++
       }
+      if (!sheetShown && (r.phase === 'after' || r.phase === 'done')) {
+        sheetShown = true
+        if (me.state === 'crashed') haptic(80)
+        champUi.showSheet(r)
+      }
+      if (sheetShown) champUi.updateSheet(r, dt)
+    } else {
+      hud.setTime(run.time)
+      hud.setFade(run.fade)
+      hud.setCountdown(run.phase === 'countdown', run.beat, run.sinceGo)
+      while (shownSplits < run.splits.length) hud.showSplit(shownSplits, run.splits[shownSplits++])
+      if (!endShown && (run.phase === 'finished' || run.phase === 'crashed')) {
+        endShown = true
+        const backLabel = testingFrom ? 'EDIT' : 'MENU'
+        if (run.phase === 'finished') hud.showFinish(run.result!, conditionsLabel, backLabel)
+        else {
+          hud.showCrashed(run.distance, run.length, backLabel)
+          haptic(80)
+        }
+      }
+      ghost.update(run.sinceGo)
     }
-    ghost.update(run.sinceGo)
     if (debug) {
       hud.perf(
         frameMs,
