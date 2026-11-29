@@ -254,7 +254,11 @@ export class FreeRoamSession {
   private readonly segStart: number[] = []
   private readonly segWeather: Weather[] = []
 
+  /** The seed this Road is made from. */
+  readonly seed: number
+
   constructor(o: FreeRoamSetup) {
+    this.seed = o.seed
     this.rand = mulberry32(o.seed)
     this.gen = new RoadGenerator(this.rand)
     this.prev = o.prev
@@ -273,6 +277,7 @@ export class FreeRoamSession {
     this.startS = this.chunks[1].s0
     this.segStart.push(this.startS - SEG_MAX)
     this.segWeather.push(WEATHERS[Math.floor(this.rand() * WEATHERS.length)])
+    this.planWeather(this.roadEnd)
     this.rebuild()
     this.conditions = this.conditionsAt(this.startS)
     this.place(this.indexAt(this.startS))
@@ -337,6 +342,9 @@ export class FreeRoamSession {
       points,
       data: { name: 'free roam', ...ROAD, closed: false, start: 0, points, autoScenery: !opening },
     })
+    // The Weather is chosen as far ahead as the Road exists, so a chunk is drawn already knowing its
+    // Weather (snow banked on its edges) long before the car gets there.
+    this.planWeather(this.roadEnd)
   }
 
   /** Lay Road ahead and drop it behind as the car moves; rebuild the sim's Road when it changes. */
@@ -403,20 +411,31 @@ export class FreeRoamSession {
 
   // ── Conditions ──────────────────────────────────────────
 
-  private conditionsAt(s: number): RoamConditions {
-    // Weather segments ahead as needed.
+  /** Choose Weather segments up to at least `s` (once chosen, a stretch's Weather never changes). */
+  private planWeather(s: number): void {
+    if (!this.segStart.length) return // the first segment is chosen in the constructor
     while (this.segStart[this.segStart.length - 1] < s + SEG_MAX) {
       const last = this.segWeather[this.segWeather.length - 1]
       const options = WEATHERS.filter((w) => w !== last)
       this.segWeather.push(options[Math.floor(this.rand() * options.length)])
       this.segStart.push(this.segStart[this.segStart.length - 1] + SEG_MIN + this.rand() * (SEG_MAX - SEG_MIN))
     }
+  }
+
+  /** Share of each Weather at distance `s` along the endless Road (anywhere in the window; they add up to 1). */
+  weatherAt(s: number): Record<Weather, number> {
+    this.planWeather(s)
     let k = 0
     while (k + 1 < this.segStart.length && this.segStart[k + 1] <= s) k++
     const weights = { clear: 0, rain: 0, snow: 0, fog: 0 } as Record<Weather, number>
     const t = smoothstep(0, 1, (s - this.segStart[k]) / BLEND)
     weights[this.segWeather[k]] += k > 0 ? t : 1
     if (k > 0) weights[this.segWeather[k - 1]] += 1 - t
+    return weights
+  }
+
+  private conditionsAt(s: number): RoamConditions {
+    const weights = this.weatherAt(s)
     let grip = 0
     let dominant: Weather = 'clear'
     for (const w of WEATHERS) {

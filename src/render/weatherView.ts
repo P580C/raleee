@@ -353,8 +353,11 @@ export class WeatherView {
     return this.night || murky > 0.5
   }
 
-  /** A new stage: drop its snow drifts (rebuilt the first time it snows there). */
-  setTrack(track: Track): void {
+  /**
+   * A new stage: drop its snow drifts (rebuilt the first time it snows there). Free Roam passes null: it
+   * draws its own drifts per chunk of Road, as deep as the snow will be there.
+   */
+  setTrack(track: Track | null): void {
     this.track = track
     if (this.drifts) {
       this.scene.remove(this.drifts)
@@ -404,8 +407,10 @@ export class WeatherView {
     this.parent.classList.toggle('night', this.night)
     if (weights.snow > 0.5 && !this.drifts && this.track) {
       this.drifts = buildSnowDrifts(this.track)
-      this.lighting.prepareObject(this.drifts)
-      this.scene.add(this.drifts)
+      if (this.drifts) {
+        this.lighting.prepareObject(this.drifts)
+        this.scene.add(this.drifts)
+      }
     }
     if (this.drifts) this.drifts.visible = weights.snow > 0.5
     this.setSelfGlow(this.night)

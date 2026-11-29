@@ -171,6 +171,24 @@ describe('free roam: Conditions', () => {
     }
   })
 
+  it('the Weather is chosen as far ahead as the Road exists, and is what you get when you arrive', () => {
+    const { fr, curr } = setup({ seed: 12 })
+    for (let round = 0; round < 6; round++) {
+      // Every stretch of Road already laid has its Weather decided...
+      const last = fr.chunks[fr.chunks.length - 1]
+      const probes = [0.2, 0.5, 0.9].map((k) => last.s0 + last.length * k)
+      const planned = probes.map((s) => fr.weatherAt(s))
+      // ...and driving there finds exactly that.
+      for (let i = 0; i < probes.length; i++) {
+        while (fr.globalS < probes[i] - 1) jump(fr, curr, Math.min(150, probes[i] - fr.globalS))
+        const now = fr.weatherAt(fr.globalS)
+        const there = fr.weatherAt(probes[i])
+        expect(there).toEqual(planned[i])
+        for (const w of WEATHERS) expect(fr.conditions.weights[w]).toBeCloseTo(now[w], 9)
+      }
+    }
+  })
+
   it('the Time of day cycles day, dusk, night, dawn', () => {
     const { fr } = setup({ seed: 4, cycleSeconds: 6 })
     const phases: string[] = []

@@ -27,6 +27,7 @@ import { rollTime, rollWeather, weatherGrip, type TimeOfDay, type Weather } from
 import { Dust } from './render/dust'
 import { buildScenery, obstacleLines } from './render/scenery'
 import { buildGroundShadow, buildTrackView, disposeGroup } from './render/trackView'
+import { buildSnowDrifts } from './render/snowDrifts'
 import { Track } from './sim/track'
 import { CarState, placeCar, SIM_DT, stepCar } from './sim/vehicle'
 import { findTrack, listTracks, trackDataOf } from './tracks/registry'
@@ -359,6 +360,8 @@ function startRoam(): void {
       dust.clear()
     },
   })
+  // Free Roam draws its own snow drifts, per chunk of Road.
+  weatherView.setTrack(null)
   roamVersion = roamShift = -1
   roamLookKey = ''
   roamFresh = true
@@ -415,6 +418,17 @@ function syncRoam(): void {
     let to = from
     while (to < ctxTrack.n - 1 && ctxTrack.ps[to] < lead + chunk.length) to++
     const road = buildTrackView(ctxTrack, { chequers: false, ground: false, from: Math.max(0, from - 1), to, dashOffset: chunk.s0 - lead })
+    // Snow banked on the edges wherever it will be snowing: the Weather ahead is already chosen, so the
+    // drifts are there (growing in as the snow does) long before the car arrives.
+    const sOffset = chunk.s0 - lead
+    const drifts = buildSnowDrifts(ctxTrack, {
+      from: Math.max(0, from - 1),
+      to,
+      sOffset,
+      seed: f.seed,
+      amount: (i) => f.weatherAt(sOffset + ctxTrack.ps[i]).snow,
+    })
+    if (drifts) road.add(drifts)
     const t = new Track(chunk.data)
     lighting.prepareObject(road)
     scene.add(road)
@@ -444,8 +458,7 @@ function syncRoam(): void {
   lighting.prepareObject(roamGround)
   scene.add(roamGround)
   roamObstacles()
-  weatherView.setTrack(f.track)
-  roamLookKey = '' // re-apply the look (snow drifts follow the new Road)
+  roamLookKey = '' // re-apply the look (night switches off the new chunks' self-glow)
 }
 
 function roamObstacles(): void {
@@ -475,6 +488,8 @@ function leaveRoam(): void {
   free?.leave()
   free = null
   clearRoamChunks()
+  // Back to the menu's Stage (its drifts are rebuilt the next time it snows there).
+  if (track) weatherView.setTrack(track)
   showMenu()
 }
 
