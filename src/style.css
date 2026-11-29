@@ -1304,3 +1304,109 @@ body {
   opacity: 0.4;
   box-shadow: none;
 }
+
+/* Damage indicator (Championship): bottom-left, above the steering strip's reach. */
+.hud-damage {
+  position: fixed;
+  z-index: 20;
+  left: calc(12px + env(safe-area-inset-left));
+  top: calc(56px + env(safe-area-inset-top));
+  width: 26px;
+  pointer-events: none;
+  opacity: 0.9;
+}
+.hud-damage svg {
+  display: block;
+  width: 100%;
+}
+.hud-damage rect {
+  fill: #fffaf5;
+  stroke: #2c2d33;
+  stroke-width: 2.5;
+}
+/* Failure pop-up: big and red, under the Time. */
+.hud-fail {
+  position: fixed;
+  z-index: 21;
+  top: calc(104px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%) scale(0.8);
+  padding: 6px 14px;
+  border-radius: 10px;
+  border: 3px solid #2c2d33;
+  background: #e0563f;
+  color: #fff;
+  font-weight: 900;
+  font-style: italic;
+  font-size: 22px;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.15s, transform 0.15s;
+  pointer-events: none;
+}
+.hud-fail.on {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}
+/* Repairs in the Championship hub, and Failure tags on the time sheet. */
+.repairs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.repair-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 8px;
+  padding: 6px 10px;
+  border: 3px solid var(--ink);
+  border-radius: 12px;
+  background: #fff;
+}
+.repair-row b {
+  font-weight: 900;
+  font-style: italic;
+}
+.repair-row small {
+  grid-column: 1;
+  font-size: 11px;
+  font-weight: 800;
+  opacity: 0.7;
+}
+.repair-row .bar {
+  grid-column: 1;
+  height: 6px;
+  border-radius: 3px;
+  background: #e6e5ec;
+  overflow: hidden;
+}
+.repair-row .bar i {
+  display: block;
+  height: 100%;
+  background: var(--red);
+}
+.repair-row > button,
+.repair-row > em {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+}
+.repair-row > em {
+  font-style: normal;
+  font-weight: 900;
+  font-size: 12px;
+  color: #2f8f5b;
+}
+.champ .fail-tag {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--red);
+  color: #fff;
+  font-size: 9px;
+  font-style: normal;
+  letter-spacing: 0.06em;
+  vertical-align: middle;
+}

@@ -3,6 +3,7 @@
     "id": "clubman",
     "name": "Clubman Cup",
     "carClass": "Clubman",
+    "repairRate": 3000,
     "unlockedBy": null,
     "rounds": [
       { "stage": "sprint", "weather": "clear", "timeOfDay": "day" },
@@ -26,6 +27,7 @@
     "id": "groupb",
     "name": "Group B Series",
     "carClass": "Group B",
+    "repairRate": 7000,
     "unlockedBy": "clubman",
     "rounds": [
       { "stage": "valley", "weather": "clear", "timeOfDay": "night" },

@@ -28,6 +28,45 @@ export interface Controls {
   brake: number
 }
 
+/**
+ * Per-car changes to how a car drives (Damage and Failures in Championship). All 1 / 0 = an undamaged car,
+ * which drives exactly as without them.
+ */
+export interface DriveMods {
+  /** Engine power multiplier. */
+  power: number
+  /** Top speed multiplier. */
+  topSpeed: number
+  /** Tyre grip multiplier (on top of Weather). */
+  grip: number
+  /** Steady steering bias (-1..1 of full lock; + = right): a pull to one side. */
+  pull: number
+  /** Steering response multiplier. */
+  steerRate: number
+  /** Gear the gearbox is stuck in (1..5), or 0 when it shifts normally. */
+  stuckGear: number
+}
+
+export const NEUTRAL_MODS: Readonly<DriveMods> = Object.freeze({ power: 1, topSpeed: 1, grip: 1, pull: 0, steerRate: 1, stuckGear: 0 })
+
+/** Hidden 5-speed automatic: each gear's top as a share of top speed. Shifting changes nothing in normal
+ *  driving (the drive curve is the same); it's there for the stuck-gear Failure and, later, engine sound. */
+export const GEAR_TOPS = [0.24, 0.42, 0.6, 0.8, 1.0]
+
+/** The gear the automatic would be in at `speed` (1..5). */
+export function gearFor(speed: number): number {
+  for (let i = 0; i < GEAR_TOPS.length; i++) if (speed < GEAR_TOPS[i] * T.topSpeed * 0.97) return i + 1
+  return GEAR_TOPS.length
+}
+
+/** Remember the biggest impact this step and the direction it pushed the car (for Damage zones). */
+function noteHit(s: CarState, impact: number, nx: number, nz: number): void {
+  if (impact <= s.stepHit) return
+  s.stepHit = impact
+  s.stepHitX = nx
+  s.stepHitZ = nz
+}
+
 export class CarState {
   x = 0
   z = 0
@@ -92,6 +131,14 @@ export class CarState {
   /** Skid strength for the tyre marks, 0..1, front and rear axle. */
   skidF = 0
   skidR = 0
+  /** Gear the hidden gearbox is in (1..5). */
+  gear = 1
+  /** Biggest impact this step (closing speed, m/s; 0 = none) and the direction it pushed the car. */
+  stepHit = 0
+  stepHitX = 0
+  stepHitZ = 0
+  /** Landing impact this step (m/s; 0 = none). */
+  stepLand = 0
   /** Ground height under each wheel: FL, FR, RL, RR. */
   readonly wheelH = new Float64Array(4)
   /** How loose the ground under each wheel is, 0 (tarmac) .. 1 (gravel, grass, off the road). */
@@ -148,6 +195,11 @@ export class CarState {
     this.brakeLamp = o.brakeLamp
     this.skidF = o.skidF
     this.skidR = o.skidR
+    this.gear = o.gear
+    this.stepHit = o.stepHit
+    this.stepHitX = o.stepHitX
+    this.stepHitZ = o.stepHitZ
+    this.stepLand = o.stepLand
     this.wheelH.set(o.wheelH)
     this.wheelLoose.set(o.wheelLoose)
     this.wheelGrass.set(o.wheelGrass)
@@ -205,6 +257,7 @@ function collideObstacles(s: CarState, obstacles: Obstacle[]): void {
       wy += (rn * jn) / k2
       s.yawRate = -wy
       s.hitImpact = Math.max(s.hitImpact, -vn)
+      noteHit(s, -vn, nx, nz)
       // Body knock: the hit's velocity change throws the body on its springs, like a sharp acceleration
       // (same signs as roll/pitch from acceleration), plus a jolt upward. It then settles on the springs.
       const dvx = nx * jn + tx * jt
@@ -290,6 +343,8 @@ export function collideCars(a: CarState, b: CarState, aFixed = false, bFixed = f
       b.yawRate = -(wb - (rnb * j * ib) / k2)
       a.hitImpact = Math.max(a.hitImpact, -vn)
       b.hitImpact = Math.max(b.hitImpact, -vn)
+      noteHit(a, -vn, dx, dz)
+      noteHit(b, -vn, -dx, -dz)
       if (-vn > 4) {
         a.driftAmt *= 0.4
         b.driftAmt *= 0.4
@@ -416,7 +471,9 @@ function updateDrift(s: CarState, c: Controls, slideAngle: number, speed: number
  *    the engine drives along the direction of travel, and steering sets the line's curvature:
  *    a little steering into the corner = sweeping, full lock = tight. driftAssist blends this in.
  */
-export function stepCar(s: CarState, c: Controls, track: Track, dt: number): void {
+export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods: Readonly<DriveMods> = NEUTRAL_MODS): void {
+  s.stepHit = 0
+  s.stepLand = 0
   const a = T.cgToFront
   const b = T.cgToRear
   const L = a + b
@@ -460,7 +517,7 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number): voi
   s.wheelsOnGrass = grass
   // Weather (rain, snow) scales every tyre force: lateral grip and the slide limits here, and below the
   // ones that are capped on a dry road (steering bite, braking, traction), so it's felt below the limit too.
-  const wg = track.weatherGrip
+  const wg = track.weatherGrip * mods.grip
   const dryF = surfF
   const dryR = surfR
   surfF *= wg
@@ -487,7 +544,10 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number): voi
     const impact = groundVy - vyBefore
     if (impact > 0.05) {
       s.heaveVel -= impact * T.landingSquash
-      if (!wasGrounded && s.airTime > 0.08) s.landImpact = Math.max(s.landImpact, impact)
+      if (!wasGrounded && s.airTime > 0.08) {
+        s.landImpact = Math.max(s.landImpact, impact)
+        s.stepLand = Math.max(s.stepLand, impact)
+      }
     }
     s.y = groundC
     s.vy = groundVy
@@ -500,9 +560,9 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number): voi
 
   // ── Steering input (rate limited so keys and touch feel the same) ──
   {
-    const target = c.steer
+    const target = mods.pull === 0 ? c.steer : clamp(c.steer + mods.pull, -1, 1)
     const returning = Math.abs(target) < Math.abs(s.steerInput) || target * s.steerInput < 0
-    s.steerInput = moveTowards(s.steerInput, target, (returning ? T.steerReturnRate : T.steerRate) * dt)
+    s.steerInput = moveTowards(s.steerInput, target, (returning ? T.steerReturnRate : T.steerRate) * mods.steerRate * dt)
   }
 
   let vF = s.vx * fx + s.vz * fz
@@ -528,10 +588,22 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number): voi
     // ── Longitudinal ──────────────────────────────────────
     let accF = 0
     let accEngine = 0
+    s.gear = mods.stuckGear > 0 ? mods.stuckGear : gearFor(speed0)
     if (c.throttle > 0) {
-      const vmax = s.offTrack ? Math.min(T.topSpeed * speedFactor, offCap) : T.topSpeed * speedFactor
-      const kv = vF > 0 ? speed0 / vmax : 0
-      accEngine = (c.throttle * T.engineForce * Math.max(0, 1 - kv * kv) * wg) / T.mass
+      const vmax = (s.offTrack ? Math.min(T.topSpeed * speedFactor, offCap) : T.topSpeed * speedFactor) * mods.topSpeed
+      let drive: number
+      if (mods.stuckGear > 0) {
+        // Stuck in one gear: a low gear runs out of revs early (low top speed); a high gear pulls weakly
+        // from low speed (poor acceleration).
+        const vg = GEAR_TOPS[mods.stuckGear - 1] * vmax
+        const kg = vF > 0 ? speed0 / vg : 0
+        const lowPull = mods.stuckGear <= 2 ? 1 : clamp(0.25 + speed0 / (0.55 * vg), 0.25, 1)
+        drive = Math.max(0, 1 - kg * kg) * lowPull
+      } else {
+        const kv = vF > 0 ? speed0 / vmax : 0
+        drive = Math.max(0, 1 - kv * kv)
+      }
+      accEngine = (c.throttle * T.engineForce * drive * wg * mods.power) / T.mass
       accF += accEngine
     }
     // Off-throttle: smooth engine braking that fades to nothing at standstill.

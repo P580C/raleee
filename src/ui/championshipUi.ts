@@ -5,6 +5,7 @@
  */
 import type { CarDef } from '../cars'
 import type { ChampionshipDef, ChampionshipSession, RoundOutcome, RoundRun, Standing } from '../sim/championship'
+import { DAMAGE_ZONES, type DamageZone, type FailureKind } from '../sim/damage'
 import { conditionsLabel, formatTime, ordinal } from './hud'
 import { escapeHtml } from './menu'
 
@@ -24,6 +25,19 @@ export interface ChampionshipUiActions {
 }
 
 const money = (n: number) => `£${n.toLocaleString('en-GB')}`
+
+const ZONE_LABEL: Record<DamageZone, [string, string]> = {
+  front: ['FRONT', 'power'],
+  susp: ['SUSPENSION', 'handling'],
+  body: ['BODY', 'looks only'],
+}
+const FAIL_TAG: Record<FailureKind, string> = {
+  puncture: 'PUNCTURE',
+  overheating: 'HOT',
+  stuckGear: 'GEAR',
+  suspension: 'SUSP',
+  lights: 'LIGHTS',
+}
 
 export class ChampionshipUi {
   private readonly el: HTMLDivElement
@@ -118,6 +132,7 @@ export class ChampionshipUi {
       'hub',
       `<h2>${escapeHtml(d.name)}</h2>${this.moneyBar()}
        <div class="champ-next"><small>ROUND ${n + 1} OF ${d.rounds.length}</small><b>${escapeHtml(this.stageName(r.stage))}</b><em>${conditionsLabel(r.weather, r.timeOfDay)}</em></div>
+       <h3>REPAIRS</h3>${this.repairs()}
        <h3>STANDINGS</h3>${this.standingsTable(s.standings())}
        <div class="champ-actions"><button data-a="list">BACK</button><button data-a="shop">SHOP</button><button class="go" data-a="start">START ROUND</button></div>`,
     )
@@ -166,7 +181,8 @@ export class ChampionshipUi {
               : r.status === 'running'
                 ? 'ON STAGE'
                 : 'WAITING'
-        return `<tr class="${r.isPlayer ? 'me' : ''} ${r.status}"><td>${r.place || ''}</td><td>${escapeHtml(r.name)}</td><td>${status}</td></tr>`
+        const tags = r.failures.map((f) => `<i class="fail-tag">${FAIL_TAG[f]}</i>`).join('')
+        return `<tr class="${r.isPlayer ? 'me' : ''} ${r.status}"><td>${r.place || ''}</td><td>${escapeHtml(r.name)}${tags}</td><td>${status}</td></tr>`
       })
       .join('')
     const done = run.phase === 'done'
@@ -231,6 +247,22 @@ export class ChampionshipUi {
     this.el.style.display = ''
   }
 
+  /** Each zone's Damage and the price to repair it (all or nothing). */
+  private repairs(): string {
+    const s = this.session
+    const d = s.damageOf()
+    return `<div class="repairs">${DAMAGE_ZONES.map((z) => {
+      const [name, what] = ZONE_LABEL[z]
+      const price = s.repairQuote(z)
+      const pct = Math.round(d[z] * 100)
+      const action =
+        d[z] <= 0
+          ? '<em>OK</em>'
+          : `<button class="go" data-a="repair" data-v="${z}" ${s.progress.money >= price ? '' : 'disabled'}>REPAIR ${money(price)}</button>`
+      return `<div class="repair-row"><b>${name} ${pct}%</b><small>${what}</small><div class="bar"><i style="width:${pct}%"></i></div>${action}</div>`
+    }).join('')}</div>`
+  }
+
   private moneyBar(): string {
     return `<p class="champ-money">${money(this.session.progress.money)}</p>`
   }
@@ -265,6 +297,9 @@ export class ChampionshipUi {
       case 'abandon':
         s.abandon()
         return this.showList()
+      case 'repair':
+        s.repair(v as DamageZone)
+        return this.showHub()
       case 'start':
         return this.act.startRound()
       case 'skip':

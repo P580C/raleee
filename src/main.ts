@@ -5,7 +5,8 @@ import championshipData from './championships.json'
 import { LocalProgressStore } from './progress'
 import { CompetitorViews } from './render/competitorViews'
 import { Marshals } from './render/marshals'
-import { ChampionshipSession, type ChampionshipDef, type RoundRun } from './sim/championship'
+import { ChampionshipSession, PLAYER_ID, type ChampionshipDef, type RoundRun } from './sim/championship'
+import type { FailureKind } from './sim/damage'
 import { ChampionshipUi } from './ui/championshipUi'
 import { Editor } from './editor/editor'
 import { haptic } from './input/haptics'
@@ -30,7 +31,7 @@ import { findTrack, listTracks, trackDataOf } from './tracks/registry'
 import { loadTuningOverrides } from './tuning'
 import { createDebugPanel } from './ui/debugPanel'
 import { FpsMeter } from './ui/fpsMeter'
-import { conditionsLabel as conditionsLabelOf, Hud } from './ui/hud'
+import { conditionsLabel as conditionsLabelOf, Hud, ordinal } from './ui/hud'
 import { Menu } from './ui/menu'
 import { loadSettings, settings } from './ui/settings'
 
@@ -298,6 +299,20 @@ const champUi = new ChampionshipUi(app, session, CARS, (id) => findTrack(id)?.na
   },
 })
 
+/** The Failure pop-up text. */
+function failureText(kind: FailureKind, gear: number): string {
+  if (kind === 'stuckGear') return `STUCK IN ${ordinal(gear)}!`
+  return { puncture: 'PUNCTURE!', overheating: 'OVERHEATING!', suspension: 'SUSPENSION FAILURE!', lights: 'LIGHTS FAILURE!' }[kind]
+}
+
+/** The player's car back to undamaged looks (outside Championship Rounds). */
+function clearCarCondition(): void {
+  carView.damageBody = 0
+  carView.punctureCorner = -1
+  carView.lightsOut = false
+  hud.setDamage(null)
+}
+
 function openChampionship(): void {
   mode = 'champ'
   menu.hide()
@@ -350,6 +365,7 @@ function closeRound(): void {
   round = null
   competitorViews.clear()
   marshals.clear()
+  clearCarCondition()
   mode = 'champ'
   setRaceUi(false)
   setWeather('clear')
@@ -390,6 +406,7 @@ function showMenu(fromEditor = false): void {
   round = null
   competitorViews.clear()
   marshals.clear()
+  clearCarCondition()
   hud.setRestartVisible(true)
   if (!session.owns(selection.car)) selection.car = STARTING_CAR
   if (carDef.id !== selection.car) setCar(carById(selection.car))
@@ -472,7 +489,20 @@ function back(): void {
   else showMenu()
 }
 
-if (debug) (window as unknown as Record<string, unknown>).raleee = { look, lighting, renderer, skids, rig, editor }
+if (debug)
+  (window as unknown as Record<string, unknown>).raleee = {
+    look,
+    lighting,
+    renderer,
+    skids,
+    rig,
+    editor,
+    session,
+    /** The Championship Round being driven (inject Failures: raleee.round.injectFailure('player', 'puncture')). */
+    get round() {
+      return round
+    },
+  }
 
 function resize(): void {
   const w = window.innerWidth
@@ -560,6 +590,25 @@ function frame(now: number): void {
     if (mode === 'round') {
       const r = round!
       const me = r.player.run
+      // Damage and Failures: your car's looks, the indicator, pop-ups, and smoke from hot engines.
+      const cond = r.player.condition
+      carView.damageBody = cond.damage.body
+      carView.punctureCorner = cond.punctureCorner
+      carView.lightsOut = cond.has('lights')
+      hud.setDamage(cond.damage)
+      for (const [id, kind] of r.newFailures) {
+        if (id !== PLAYER_ID) continue
+        hud.showFailure(failureText(kind, cond.stuckGear))
+        haptic(50)
+      }
+      r.newFailures.length = 0
+      for (const e of r.entrants) {
+        if (e.condition.overheatT < 0 || e.gone || (e.run.state !== 'running' && e.run.state !== 'crashed')) continue
+        if (Math.abs(e.state.x - carView.pos.x) > 120 || Math.abs(e.state.z - carView.pos.z) > 120) continue
+        const fx = Math.sin(e.state.heading)
+        const fz = Math.cos(e.state.heading)
+        dust.smoke(e.state.x + fx * 3, e.state.y + 1.6, e.state.z + fz * 3, e.state.vx, e.state.vz, dt)
+      }
       competitorViews.update(r, alpha, carView.pos.x, carView.pos.z)
       marshals.update(r, track, dt)
       hud.setTime(me.total)

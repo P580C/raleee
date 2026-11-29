@@ -25,6 +25,7 @@ const LIFT = 0.8
 
 const GRAVEL_DUST = new Color('#e0c49c')
 const GRASS_DUST = new Color('#c9c597')
+const SMOKE = new Color('#8d8f96')
 
 const UP = new Vector3(0, 1, 0)
 const ZERO = new Matrix4().makeScale(0, 0, 0)
@@ -132,6 +133,31 @@ export class Dust {
     this.mesh.instanceMatrix.needsUpdate = true
     this.mesh.visible = alive > 0
   }
+
+  /** Grey smoke from an overheating engine: puffs at (x, y, z) carried a little with the car. */
+  smoke(x: number, y: number, z: number, vx: number, vz: number, dt: number, rate = 14): void {
+    this.smokeCarry += rate * dt
+    while (this.smokeCarry >= 1) {
+      this.smokeCarry -= 1
+      const i = this.head
+      this.head = (this.head + 1) % MAX
+      this.px[i] = x + (Math.random() - 0.5) * 0.6
+      this.py[i] = y
+      this.pz[i] = z + (Math.random() - 0.5) * 0.6
+      this.vx[i] = vx * 0.5 + (Math.random() - 0.5)
+      this.vy[i] = 1.5 + Math.random()
+      this.vz[i] = vz * 0.5 + (Math.random() - 0.5)
+      this.age[i] = 0
+      this.life[i] = 0.9 + Math.random() * 0.6
+      this.size[i] = 0.5 + Math.random() * 0.4
+      this.spin[i] = Math.random() * Math.PI * 2
+      this.mesh.setColorAt(i, SMOKE)
+      this.mesh.instanceColor!.needsUpdate = true
+      this.alive++
+      this.mesh.visible = true
+    }
+  }
+  private smokeCarry = 0
 
   private spawn(at: Vector3, car: CarState, fx: number, fz: number, d: number, grass: number, side: number): void {
     const i = this.head

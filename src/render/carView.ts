@@ -4,6 +4,8 @@
  */
 import {
   AdditiveBlending,
+  type BufferAttribute,
+  type BufferGeometry,
   CanvasTexture,
   Group,
   Mesh,
@@ -108,6 +110,18 @@ function beamTexture(lampX: number[]): CanvasTexture {
 
 const GLOW = glowTexture()
 
+/** Deepest dent at full Body damage (model units; the shell is scaled up 2x). */
+const DENT_DEPTH = 0.16
+/** How far a punctured wheel sits lower (m). */
+const PUNCTURE_DROP = 0.14
+
+/** A stable pseudo-random 0..1 from three integers. */
+function hash3(x: number, y: number, z: number): number {
+  let h = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 2147483647)
+  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+
 export class CarView {
   readonly root = new Group()
   readonly body = new Group()
@@ -127,6 +141,16 @@ export class CarView {
   private readonly beamMat: MeshBasicMaterial
   private readonly beamRoot = new Group()
   private lightLevel = 0.4
+  private readonly leftHeadSprites: Sprite[] = []
+
+  /** Damage and Failure looks (Championship), set by the game each frame. Body damage 0..1 dents the panels. */
+  damageBody = 0
+  /** Corner with a puncture (0 FL, 1 FR, 2 RL, 3 RR) or -1: that wheel sits lower. */
+  punctureCorner = -1
+  /** Light failure: one headlight dead, the other flickering. */
+  lightsOut = false
+  private appliedDents = 0
+  private dentMeshes: { geo: BufferGeometry; base: Float32Array }[] | null = null
   private beams = false
   /** A real light from the headlamps, at night only (lights the road and scenery; no shadows). Toggling it
    *  recompiles the lit shaders once, which happens behind the race-start fade. */
@@ -187,6 +211,8 @@ export class CarView {
       s.position.set(lx * BODY_SCALE, ly * BODY_SCALE, lz * BODY_SCALE + 0.15)
       s.scale.setScalar(1.5 * size)
       this.body.add(s)
+      // Light failure kills the lamps on the car's left (+x).
+      if (lx > 0) this.leftHeadSprites.push(s)
     }
     for (const [lx, ly, lz] of car.lamps.tail) {
       const s = new Sprite(this.tailGlow)
@@ -256,6 +282,42 @@ export class CarView {
     this.beamRoot.visible = beams && k > 0.01
   }
 
+  /**
+   * Dent the body panels in proportion to `amount` (0..1): every vertex is pushed in by a stable
+   * pseudo-random amount keyed on its position, so vertices shared between faces move together (no
+   * cracks) and the same car always dents the same way.
+   */
+  private applyDents(amount: number): void {
+    if (!this.dentMeshes) {
+      this.dentMeshes = []
+      this.body.traverse((o) => {
+        const m = o as Mesh
+        if (!m.isMesh || m.name !== 'body') return
+        const geo = m.geometry as BufferGeometry
+        const pos = geo.getAttribute('position') as BufferAttribute
+        this.dentMeshes!.push({ geo, base: new Float32Array(pos.array as Float32Array) })
+      })
+    }
+    for (const { geo, base } of this.dentMeshes) {
+      const pos = geo.getAttribute('position') as BufferAttribute
+      const a = pos.array as Float32Array
+      for (let i = 0; i < a.length; i += 3) {
+        const x = base[i]
+        const y = base[i + 1]
+        const z = base[i + 2]
+        const h = hash3(Math.round(x * 40), Math.round(y * 40), Math.round(z * 40))
+        // Push in towards the car's middle (model units), more on some panels than others.
+        const d = amount * DENT_DEPTH * h * h
+        const len = Math.hypot(x, (y - 0.5) * 0.6, z * 0.5) || 1
+        a[i] = x - (x / len) * d
+        a[i + 1] = y - (((y - 0.5) * 0.6) / len) * d * 0.6
+        a[i + 2] = z - ((z * 0.5) / len) * d
+      }
+      pos.needsUpdate = true
+    }
+    this.appliedDents = amount
+  }
+
   /** Free GPU geometry (materials are shared or cheap and left to the GC). */
   dispose(): void {
     this.root.traverse((o) => (o as Mesh).geometry?.dispose())
@@ -277,7 +339,7 @@ export class CarView {
     for (let w = 0; w < 4; w++) {
       const local = clamp(lerp(p.wheelH[w], c.wheelH[w], t) - y, -travel, travel)
       sum += local
-      this.wheelNodes[w].position.y = R + local
+      this.wheelNodes[w].position.y = R + local - (w === this.punctureCorner ? PUNCTURE_DROP : 0)
     }
     const steer = lerp(p.steerAngle, c.steerAngle, t)
     this.steerNodes[0].rotation.y = -steer
@@ -288,6 +350,15 @@ export class CarView {
     this.spinNodes[1].rotation.x = sf
     this.spinNodes[2].rotation.x = sr
     this.spinNodes[3].rotation.x = sr
+
+    // Damage looks: dents (re-applied only when they change noticeably), the dead / flickering lamp.
+    if (Math.abs(this.damageBody - this.appliedDents) > 0.04) this.applyDents(this.damageBody)
+    for (const sp of this.leftHeadSprites) sp.visible = !this.lightsOut
+    if (this.lightsOut) {
+      const on = Math.random() > 0.18
+      this.headGlow.opacity = on ? 0.35 + 0.55 * this.lightLevel : 0.05
+      this.beamMat.opacity = on ? this.lightLevel * 0.55 : 0
+    }
 
     // Lamps: brake lamps glow with the footbrake, white reversing lamps in reverse.
     if (this.brakeMat) this.brakeMat.emissiveIntensity = 1.3 * lerp(p.brakeLamp, c.brakeLamp, t)

@@ -11,6 +11,7 @@
 import { tuning as T } from '../tuning'
 import { AIDriver, type Traffic } from './aiDriver'
 import { CarRun, ResetFade, StageCourse, type CarRunState } from './carRun'
+import { CarCondition, DAMAGE_ZONES, noDamage, type Damage, type DamageZone, type FailureKind } from './damage'
 import type { Track } from './track'
 import { CarState, collideCars, placeCar, SIM_DT, stepCar, type Controls } from './vehicle'
 import { weatherGrip, type TimeOfDay, type Weather } from './weather'
@@ -56,7 +57,13 @@ export interface ChampionshipDef {
   field: CompetitorDef[]
   /** The Championship a podium in which unlocks this one; null = open from the start. */
   unlockedBy: string | null
+  /** Price to repair a whole zone of Damage (Body costs a share of it). */
+  repairRate?: number
 }
+
+/** Repair price per whole zone, as a share of the Championship's repair rate. */
+const ZONE_PRICE: Record<DamageZone, number> = { front: 1, susp: 1, body: 0.4 }
+const DEFAULT_REPAIR_RATE = 3000
 
 /** A car as the shop sees it. */
 export interface CarOffer {
@@ -77,6 +84,8 @@ export interface SeasonState {
   money: Record<string, number>
   /** Start order for the next Round (driver ids, first starter first). */
   order: string[]
+  /** Damage carried into the next Round, per driver (older saves may lack it). */
+  damage?: Record<string, Damage>
 }
 
 export interface Progress {
@@ -118,6 +127,8 @@ export interface Entrant {
   gone: boolean
   /** Throttle this step (the stuck check needs it). */
   lastThrottle: number
+  /** Damage and Failures this Round. */
+  readonly condition: CarCondition
 }
 
 export type SheetStatus = CarRunState
@@ -134,6 +145,8 @@ export interface SheetRow {
   place: number
   /** Behind the leader (s), for finishers. */
   gap: number | null
+  /** Failures suffered this Round. */
+  failures: FailureKind[]
 }
 
 export type RoundPhase = 'countdown' | 'driving' | 'after' | 'done'
@@ -147,6 +160,8 @@ export interface RoundSetup {
   playerPrev: CarState
   playerCurr: CarState
   rand: () => number
+  /** Damage each driver carries into the Round. */
+  damage?: Record<string, Damage>
   /** Called after the player's car is put somewhere new (start, auto-reset). */
   onPlayerTeleport?: () => void
 }
@@ -194,6 +209,7 @@ export class RoundRun {
         ai: isPlayer ? null : new AIDriver(def?.skill ?? 0.5, o.rand),
         gone: false,
         lastThrottle: 0,
+        condition: new CarCondition(o.damage?.[id] ?? noDamage(), o.rand),
       }
       this.entrants.push(e)
       if (isPlayer) player = e
@@ -228,6 +244,15 @@ export class RoundRun {
       this.place(this.player, this.player.run.resetIdx)
       this.player.run.placed()
     })
+  }
+
+  /** Failures that started since this was last read, as [driver id, kind] (for the HUD). */
+  readonly newFailures: [string, FailureKind][] = []
+
+  /** Make a Failure happen to a driver now (testing and debugging). */
+  injectFailure(id: string, kind: FailureKind): void {
+    const e = this.entrants.find((x) => x.id === id)
+    if (e && e.condition.fail(kind, e.state)) this.newFailures.push([id, kind])
   }
 
   /** The player leaves the Stage: classified as a Crash at the distance reached, and the car is taken off
@@ -277,6 +302,7 @@ export class RoundRun {
         distance: e.run.distance,
         place: placed ? done.indexOf(e) + 1 : 0,
         gap: e.run.state === 'finished' && leader ? e.run.total - leader.run.total : null,
+        failures: [...e.condition.failures],
       }
     })
   }
@@ -347,7 +373,7 @@ export class RoundRun {
           c.steer = playerControls && this.phase === 'countdown' ? playerControls.steer : 0
         }
       } else e.ai!.drive(e.state, this.track, this.traffic, dt, c)
-      stepCar(e.state, c, this.track, dt)
+      stepCar(e.state, c, this.track, dt, e.condition.mods)
       e.lastThrottle = c.throttle
     }
 
@@ -362,6 +388,13 @@ export class RoundRun {
         if (Math.abs(a.state.trackS - b.state.trackS) > 15) continue
         collideCars(a.state, b.state, a.run.state === 'crashed', b.run.state === 'crashed')
       }
+    }
+
+    // Damage from this step's hits and landings, and Failures.
+    for (const e of this.entrants) {
+      if (e.run.state !== 'running') continue
+      const f = e.condition.afterStep(e.state, dt)
+      if (f) this.newFailures.push([e.id, f])
     }
 
     // The rules for each car.
@@ -522,6 +555,7 @@ export class ChampionshipSession {
       places: Object.fromEntries(order.map((id) => [id, [] as number[]])),
       money: Object.fromEntries(d.field.map((f) => [f.id, 0])),
       order,
+      damage: Object.fromEntries(order.map((id) => [id, noDamage()])),
     }
     this.save()
   }
@@ -556,7 +590,7 @@ export class ChampionshipSession {
     const r = this.nextRound
     if (!s || !d || !r) throw new Error('No Round to start')
     track.weatherGrip = weatherGrip(r.weather)
-    this.round = new RoundRun({ track, order: s.order, field: d.field, playerPrev, playerCurr, rand: this.rand, onPlayerTeleport })
+    this.round = new RoundRun({ track, order: s.order, field: d.field, playerPrev, playerCurr, rand: this.rand, damage: s.damage, onPlayerTeleport })
     return this.round
   }
 
@@ -578,6 +612,21 @@ export class ChampionshipSession {
       if (id === PLAYER_ID) this.progress.money += prizes[id]
       else s.money[id] = (s.money[id] ?? 0) + prizes[id]
     })
+    // Damage carries over; Competitors repair what they can afford, worst zone first.
+    const damage = (s.damage ??= {})
+    for (const e of run.entrants) damage[e.id] = { ...e.condition.damage }
+    for (const f of d.field) {
+      const dmg = (damage[f.id] ??= noDamage())
+      const zones = [...DAMAGE_ZONES].sort((a, b) => dmg[b] - dmg[a])
+      for (const z of zones) {
+        if (dmg[z] <= 0) break
+        const price = this.quote(d, dmg, z)
+        if ((s.money[f.id] ?? 0) < price) break
+        s.money[f.id] -= price
+        dmg[z] = 0
+        if (z === 'susp') dmg.side = 0
+      }
+    }
     s.round++
     const standings = this.standings()
     s.order = standings.map((st) => st.id)
@@ -599,6 +648,36 @@ export class ChampionshipSession {
     this.round = null
     this.save()
     return { order, points, prizes, playerPlace: order.indexOf(PLAYER_ID) + 1, standings, finished, finalPlace, unlocked }
+  }
+
+  /** The Damage a driver carries into the next Round (the player by default). */
+  damageOf(id: string = PLAYER_ID): Damage {
+    return this.progress.season?.damage?.[id] ?? noDamage()
+  }
+
+  /** Price to repair one zone of the player's car (0 if undamaged). */
+  repairQuote(zone: DamageZone): number {
+    const d = this.current
+    return d ? this.quote(d, this.damageOf(), zone) : 0
+  }
+
+  /** Repair one zone of the player's car, all or nothing: false if it can't be afforded (or needs nothing). */
+  repair(zone: DamageZone): boolean {
+    const s = this.progress.season
+    const d = this.current
+    if (!s || !d) return false
+    const dmg = ((s.damage ??= {})[PLAYER_ID] ??= noDamage())
+    const price = this.quote(d, dmg, zone)
+    if (dmg[zone] <= 0 || this.progress.money < price) return false
+    this.progress.money -= price
+    dmg[zone] = 0
+    if (zone === 'susp') dmg.side = 0
+    this.save()
+    return true
+  }
+
+  private quote(d: ChampionshipDef, dmg: Damage, zone: DamageZone): number {
+    return Math.round((d.repairRate ?? DEFAULT_REPAIR_RATE) * ZONE_PRICE[zone] * dmg[zone])
   }
 
   /** Standings of the Championship in progress (or just closed): points, then best place, then last place. */

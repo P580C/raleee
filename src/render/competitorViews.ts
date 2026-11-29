@@ -42,7 +42,12 @@ export class CompetitorViews {
       if (!v) continue
       const show = onRoad(e) && Math.abs(e.state.x - fx) < VIEW_RANGE && Math.abs(e.state.z - fz) < VIEW_RANGE
       v.root.visible = show
-      if (show) v.update(e.prev, e.state, e.run.state === 'crashed' ? 1 : alpha)
+      if (!show) continue
+      const c = e.condition
+      v.damageBody = c.damage.body
+      v.punctureCorner = c.punctureCorner
+      v.lightsOut = c.has('lights')
+      v.update(e.prev, e.state, e.run.state === 'crashed' ? 1 : alpha)
     }
   }
 

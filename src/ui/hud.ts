@@ -48,6 +48,10 @@ export class Hud {
   private readonly els: HTMLElement[] = []
   private readonly backEl: HTMLButtonElement
   private readonly restartEl: HTMLButtonElement
+  private readonly damageEl: HTMLDivElement
+  private readonly failEl: HTMLDivElement
+  private failTimer = 0
+  private shownDamage = ''
   private readonly weatherEl: HTMLDivElement
 
   constructor(
@@ -91,6 +95,23 @@ export class Hud {
     parent.appendChild(split)
     this.splitEl = split
 
+    // Damage: a small top-down car, Front / wheels (Suspension) / Body tinted from white to red.
+    const damage = document.createElement('div')
+    damage.className = 'hud-damage'
+    damage.style.display = 'none'
+    damage.innerHTML = `<svg viewBox="0 0 40 64" aria-label="Damage">
+      <rect class="z-susp" x="2" y="10" width="7" height="12" rx="2"/><rect class="z-susp" x="31" y="10" width="7" height="12" rx="2"/>
+      <rect class="z-susp" x="2" y="44" width="7" height="12" rx="2"/><rect class="z-susp" x="31" y="44" width="7" height="12" rx="2"/>
+      <rect class="z-body" x="7" y="16" width="26" height="44" rx="5"/>
+      <rect class="z-front" x="7" y="3" width="26" height="15" rx="5"/></svg>`
+    parent.appendChild(damage)
+    this.damageEl = damage
+
+    const fail = document.createElement('div')
+    fail.className = 'hud-fail'
+    parent.appendChild(fail)
+    this.failEl = fail
+
     const restart = document.createElement('button')
     restart.className = 'hud-restart'
     restart.textContent = '↺'
@@ -117,7 +138,7 @@ export class Hud {
     weather.className = 'hud-weather'
     parent.appendChild(weather)
     this.weatherEl = weather
-    this.els.push(speed, time, restart, back, weather, count, split)
+    this.els.push(speed, time, restart, back, weather, count, split, damage, fail)
 
     const fade = document.createElement('div')
     fade.className = 'fade'
@@ -188,11 +209,35 @@ export class Hud {
     this.splitTimer = 2
   }
 
-  /** Per frame: times out the split pop-up. */
+  /** Per frame: times out the split and Failure pop-ups. */
   tick(dt: number): void {
+    if (this.failTimer > 0) {
+      this.failTimer -= dt
+      if (this.failTimer <= 0) this.failEl.classList.remove('on')
+    }
     if (this.splitTimer <= 0) return
     this.splitTimer -= dt
     if (this.splitTimer <= 0) this.splitEl.classList.remove('on')
+  }
+
+  /** The Damage indicator (Championship): each zone 0..1, or null to hide it. */
+  setDamage(d: { front: number; susp: number; body: number } | null): void {
+    const key = d ? `${d.front.toFixed(2)}|${d.susp.toFixed(2)}|${d.body.toFixed(2)}` : ''
+    if (key === this.shownDamage) return
+    this.shownDamage = key
+    this.damageEl.style.display = d ? '' : 'none'
+    if (!d) return
+    const tint = (v: number) => `rgb(255, ${Math.round(250 - 180 * v)}, ${Math.round(245 - 200 * v)})`
+    this.damageEl.querySelectorAll<SVGElement>('.z-front').forEach((e) => (e.style.fill = tint(d.front)))
+    this.damageEl.querySelectorAll<SVGElement>('.z-susp').forEach((e) => (e.style.fill = tint(d.susp)))
+    this.damageEl.querySelectorAll<SVGElement>('.z-body').forEach((e) => (e.style.fill = tint(d.body)))
+  }
+
+  /** A Failure pop-up (PUNCTURE!, OVERHEATING! …) for a few seconds. */
+  showFailure(text: string): void {
+    this.failEl.textContent = text
+    this.failEl.classList.add('on')
+    this.failTimer = 2.8
   }
 
   /** Finish screen: Time, best, difference, NEW BEST, Conditions; RETRY and MENU. */
@@ -216,6 +261,8 @@ export class Hud {
   }
 
   hideResult(): void {
+    this.failEl.classList.remove('on')
+    this.failTimer = 0
     this.resultShown = false
     this.finishEl.style.display = 'none'
     this.splitEl.classList.remove('on')

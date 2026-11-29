@@ -161,6 +161,36 @@ export const tuning = {
   /** An impact closing faster than this (m/s) is a Crash and ends the run. Brushing Scenery in a drift
    *  stays well under it; a proper head-on hit goes over. */
   crashImpact: 15,
+  // ── Damage and Failures (Championship) ─────────────────
+  /** Impacts below this closing speed (m/s) do no Damage. */
+  damageMinImpact: 3,
+  /** Closing speed above the minimum that does a whole zone's worth of Damage (m/s). */
+  damageFullImpact: 25,
+  /** Share of each hit's Damage that also goes to the Body. */
+  damageBodyShare: 0.6,
+  /** Landings harder than this (m/s down) damage the Suspension; this much more is a whole zone's worth. */
+  landDamageMin: 9,
+  landDamageFull: 20,
+  /** Full Front damage: power and top speed lost (share). */
+  frontDamagePower: 0.3,
+  /** Full Suspension damage: grip lost (share) and steady pull (share of full lock). */
+  suspDamageGrip: 0.25,
+  suspDamagePull: 0.08,
+  /** Failure odds per second: a small base for every kind, plus per unit of the Damage that makes it likely. */
+  failureBase: 0.0004,
+  failurePerDamage: 0.01,
+  /** Chance of a puncture per whole zone of Damage from a single hit. */
+  punctureHitChance: 0.15,
+  /** Overheating: power falls to this share over overheatRamp seconds. */
+  overheatPower: 0.55,
+  overheatRamp: 4,
+  /** Puncture: top speed and grip kept (shares), and the pull towards the flat corner. */
+  punctureSpeed: 0.85,
+  punctureGrip: 0.85,
+  puncturePull: 0.1,
+  /** Suspension failure: grip kept and steering response kept (shares). */
+  suspFailGrip: 0.7,
+  suspFailSteer: 0.6,
   /** Weather grip (x all surfaces): rain and snow. */
   rainGrip: 0.9,
   snowGrip: 0.7,
