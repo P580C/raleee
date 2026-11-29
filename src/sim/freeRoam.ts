@@ -304,6 +304,7 @@ export class FreeRoamSession {
     this.time += dt
     this.conditions = this.conditionsAt(this.globalS)
     this.track.weatherGrip = this.conditions.grip
+    this.track.wet = this.conditions.weights.rain
     this.prev.copyFrom(this.curr)
     stepCar(this.curr, c, this.track, dt)
     if (!this.fader.busy && this.watch.step(this.curr, c, dt)) this.fader.out()
@@ -378,6 +379,7 @@ export class FreeRoamSession {
     this.track = new Track({ name: 'free roam', ...ROAD, closed: false, start: 0, points })
     this.track.obstacles = obstacles
     this.track.weatherGrip = this.conditions?.grip ?? 1
+    this.track.wet = this.conditions?.weights.rain ?? 0
     this.version++
     if (keepS) {
       // Find the car on the new Road (full search next step) and keep its distance continuous.

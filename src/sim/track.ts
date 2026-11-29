@@ -141,6 +141,8 @@ export class Track {
   readonly island: number
   /** Tyre grip multiplier from the weather (sim/weather.ts), set when a race loads. 1 = dry. */
   weatherGrip = 1
+  /** How wet the Road is, 0 (dry) .. 1 (raining): puddles cost grip and tyres throw spray. */
+  wet = 0
   /** Scenery the car can hit. Filled in by whoever places scenery (static after that). */
   obstacles: Obstacle[] = []
   readonly junctions: Junction[]

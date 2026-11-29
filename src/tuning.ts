@@ -202,6 +202,10 @@ export const tuning = {
   /** Weather grip (x all surfaces): rain and snow. */
   rainGrip: 0.9,
   snowGrip: 0.7,
+  /** Grip lost in a puddle on a wet Road (share, on top of the rain): aquaplaning. */
+  puddleGrip: 0.15,
+  /** Water spray from the tyres on a wet Road: x the base rate (0 = off). */
+  sprayAmount: 1,
   /** Dust puffs from the driven tyres on loose ground: x the base rate (0 = off). */
   dustAmount: 1,
 

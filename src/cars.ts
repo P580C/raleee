@@ -17,8 +17,8 @@ export interface CarDef {
   blurb: string
   /** Menu card swatch: body, roof / band, trim. */
   swatch: [string, string, string]
-  /** Menu card side view (default coupe). */
-  profile?: 'coupe' | 'mini' | 'van'
+  /** Engine sound (audio/sound.ts ENGINES; default the revvy rally four). */
+  engine?: 'rally' | 'v6' | 'midship' | 'aircooled'
   /** The Class it races in (Championships are for one Class each). */
   carClass: string
   /** Price in the shop. */
@@ -40,7 +40,7 @@ export interface CarDef {
 export const CARS: CarDef[] = [
   {
     id: 'coupe',
-    name: 'Group B Coupe',
+    name: 'OWDI 44',
     blurb: '4WD rally weapon. Big grip, throttle pulls it round.',
     carClass: 'Group B',
     price: 30000,
@@ -58,10 +58,11 @@ export const CARS: CarDef[] = [
   },
   {
     id: 'hatch',
-    name: 'Retro Hatch',
+    name: 'BW Holf',
     blurb: 'The original. Rear-drive, light and tail-happy.',
     carClass: 'Clubman',
     price: 0,
+    engine: 'aircooled',
     swatch: [HATCH_COLORS.body, HATCH_COLORS.cream, HATCH_COLORS.black],
     stats: { power: 3, grip: 3, drift: 5 },
     buildShell: buildHatchShell,
@@ -70,17 +71,18 @@ export const CARS: CarDef[] = [
     // Twin round headlamps each side.
     lamps: {
       head: [[0.4, 0.55, 1.98, 0.8], [-0.4, 0.55, 1.98, 0.8], [0.6, 0.55, 1.98, 0.8], [-0.6, 0.55, 1.98, 0.8]],
-      tail: [[0.52, 0.62, -1.94], [-0.52, 0.62, -1.94]],
+      tail: [[0.52, 0.62, -1.77], [-0.52, 0.62, -1.77]],
     },
     // Two-wheel drive: no 4WD pull, less power, and a rear that lets go sooner.
     tuning: { awdPull: 0, driveFront: 0, engineForce: 17000, topSpeed: 52, gripFront: 1.7, gripRear: 1.85, slideGrip: 0.8, frontLatGrip: 0, handbrakeFrontGrip: 0 },
   },
   {
     id: 'midship',
-    name: 'Midship B',
+    name: 'Fjord 200RS',
     blurb: 'Mid-engined 4WD. Turns in sharp, rotates on a lift.',
     carClass: 'Group B',
     price: 42000,
+    engine: 'midship',
     swatch: [MIDSHIP_COLORS.body, MIDSHIP_COLORS.blue, MIDSHIP_COLORS.black],
     stats: { power: 5, grip: 4, drift: 4 },
     buildShell: buildMidshipShell,
@@ -90,17 +92,17 @@ export const CARS: CarDef[] = [
       head: [[0.5, 0.48, 1.98, 1], [-0.5, 0.48, 1.98, 1], [0.24, 0.36, 2.04, 0.6], [-0.24, 0.36, 2.04, 0.6]],
       tail: [[0.47, 0.62, -1.98], [-0.47, 0.62, -1.98]],
     },
-    // A touch more power, a livelier rear and a quicker nose than the coupe; a little less 4WD pull.
-    tuning: { engineForce: 27000, topSpeed: 61, gripRear: 2.15, awdPull: 0.32, yawResponse: 16, liftTurnIn: 0.45, carGyration: 2.0 },
+    // A touch more power, a livelier rear and a quicker nose than the coupe; a little less 4WD pull; 15% more
+    // front grip than the base (gripFront 1.8, frontLatGrip 0.25).
+    tuning: { engineForce: 27000, topSpeed: 61, gripFront: 2.07, frontLatGrip: 0.29, gripRear: 2.15, awdPull: 0.32, yawResponse: 16, liftTurnIn: 0.45, carGyration: 2.0 },
   },
   {
     id: 'mini',
-    name: 'Pocket Rocket',
+    name: 'Mini Super',
     blurb: 'Tiny 60s front-driver. Darts into corners, tucks in on a lift.',
     carClass: 'Clubman',
     price: 9000,
     swatch: [MINI_COLORS.body, MINI_COLORS.white, MINI_COLORS.black],
-    profile: 'mini',
     stats: { power: 2, grip: 4, drift: 4 },
     buildShell: buildMiniShell,
     wheel: MINI_WHEEL,
@@ -124,7 +126,7 @@ export const CARS: CarDef[] = [
     carClass: 'Camper',
     price: 2500,
     swatch: [CAMPER_COLORS.body, CAMPER_COLORS.cream, CAMPER_COLORS.board],
-    profile: 'van',
+    engine: 'v6',
     stats: { power: 1, grip: 2, drift: 2 },
     buildShell: buildCamperShell,
     wheel: CAMPER_WHEEL,
@@ -133,10 +135,11 @@ export const CARS: CarDef[] = [
       head: [[0.58, 0.74, 1.84, 0.9], [-0.58, 0.74, 1.84, 0.9]],
       tail: [[0.68, 0.9, -2.27], [-0.68, 0.9, -2.27]],
     },
-    // The easter egg: rear-drive, gentle power, low top speed, lazy steering and lots of wallowy body roll.
+    // The easter egg: rear-drive, gentle power, half the BW Holf's top speed, lazy steering and lots of
+    // wallowy body roll.
     tuning: {
       trackWidth: 2.9, carCircleOffset: 2.3, carGyration: 2.4,
-      engineForce: 9000, topSpeed: 31, awdPull: 0, driveFront: 0, gripFront: 1.5, gripRear: 1.7, slideGrip: 0.85,
+      engineForce: 6500, topSpeed: 26, awdPull: 0, driveFront: 0, gripFront: 1.5, gripRear: 1.7, slideGrip: 0.85,
       frontLatGrip: 0, handbrakeFrontGrip: 0.3, yawResponse: 8, steerRate: 5, steerReturnRate: 5, turnRadiusLow: 6.5,
       rollStiffness: 32, rollDamping: 3.2, rollPerG: 0.1, maxRoll: 0.2, pitchStiffness: 32, pitchDamping: 3.2, pitchPerG: 0.08, maxPitch: 0.16,
     },
@@ -151,6 +154,12 @@ export function carById(id: string | null | undefined): CarDef {
 }
 
 let base: Tuning | null = null
+
+/** Where a car's wheels sit (its own overrides over the base tuning), without applying its handling. */
+export function carGeometry(car: CarDef): { cgToFront: number; cgToRear: number; trackWidth: number; wheelRadius: number } {
+  const t = { ...(base ?? tuning), ...car.tuning }
+  return { cgToFront: t.cgToFront, cgToRear: t.cgToRear, trackWidth: t.trackWidth, wheelRadius: t.wheelRadius }
+}
 
 /** Lay a car's handling over the base tuning (taken the first time, after any ?debug overrides load). */
 export function applyCarTuning(car: CarDef): void {

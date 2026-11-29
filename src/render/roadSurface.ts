@@ -8,12 +8,19 @@
  * instead of a smooth fade. The weights are read at the cell's centre (extrapolated from their
  * screen-space gradient; they change linearly along the Road), so a cell never splits in two.
  * Dirt cells are also grouped into slightly darker and lighter patches by a slow noise over the cells.
+ *
+ * In the rain (setRoadWet) the Road darkens and puddles appear: whole cells picked by the same hashes as
+ * sim/puddles.ts (which takes the grip away), drawn as glossy sky-coloured water.
  */
 import { Color, type MeshStandardMaterial } from 'three'
+import { CELL, PUDDLE_LEVEL, PUDDLE_PATCH, PUDDLE_SEED } from '../sim/puddles'
 import { matte } from './materials'
 
-/** Voronoi cell size (m). */
-const CELL = 1.6
+/** How wet every Road is, 0..1 (shared by all Road materials). */
+const wetUniform = { value: 0 }
+export function setRoadWet(v: number): void {
+  wetUniform.value = v
+}
 /** Size of the darker / lighter dirt patches (m). */
 const PATCH = 7
 
@@ -24,6 +31,7 @@ export function roadSurfaceMaterial(colors: { tarmac: Color; dirt: Color; sand: 
   const key = `road-voronoi-${colors.tarmac.getHexString()}${colors.dirt.getHexString()}${colors.sand.getHexString()}`
   m.customProgramCacheKey = () => key
   m.onBeforeCompile = (shader) => {
+    shader.uniforms.roadWet = wetUniform
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -44,6 +52,7 @@ vWorld = (modelMatrix * vec4(transformed, 1.0)).xz;`,
         `#include <common>
 varying vec4 vSurf;
 varying vec2 vWorld;
+uniform float roadWet;
 // Hashes without sine (stable at large world coordinates).
 vec2 rsHash22(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
@@ -65,6 +74,7 @@ float rsNoise(vec2 p) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+float rsPuddle = 0.0;
 if (vSurf.w > 0.5) {
   // Nearest Voronoi point.
   vec2 q = vWorld / ${CELL.toFixed(2)};
@@ -113,8 +123,22 @@ if (vSurf.w > 0.5) {
     shade *= 0.98 + 0.04 * rsHash12(cell + 3.0);
     c = ${glslColor(colors.dirt)} * shade;
   } else c = ${glslColor(colors.sand)};
+  if (roadWet > 0.0) {
+    // Wet: a touch darker everywhere; puddle cells (sim/puddles.ts) hold pale, glossy water.
+    c *= 1.0 - 0.12 * roadWet;
+    vec2 pp = (vWorld + off) / ${PUDDLE_PATCH.toFixed(1)} + ${PUDDLE_SEED.toFixed(2)};
+    if (rsNoise(pp) > ${PUDDLE_LEVEL.toFixed(3)}) {
+      rsPuddle = roadWet;
+      c = mix(c, vec3(0.58, 0.66, 0.76), 0.6 * roadWet);
+    }
+  }
   diffuseColor.rgb = c;
 }`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+roughnessFactor = mix(roughnessFactor, 0.12, rsPuddle);`,
       )
   }
   return m

@@ -700,10 +700,10 @@ body {
 .car-card {
   width: 196px;
 }
-.car-card svg {
-  width: 120px;
-  height: 52px;
-  margin: 2px 0 4px;
+.car-card .car-pic {
+  width: 150px;
+  height: 84px;
+  margin: 0 auto 2px;
 }
 .car-card small {
   min-height: 2.4em;
@@ -776,7 +776,7 @@ body {
   border-radius: 4px;
   padding: 1px 5px;
 }
-.car-card.roam-only svg {
+.car-card.roam-only .car-pic {
   opacity: 0.75;
 }
 .menu-race:active {

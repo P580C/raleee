@@ -1,7 +1,8 @@
 /**
- * Procedural low-poly 80s hatchback (reference/RetroCar.png, the game's original car): salmon-red body,
+ * Procedural low-poly 80s hatchback (the BW Holf; reference/RetroCar.png, the game's original car): salmon-red body,
  * cream roof that wraps down the rear pillars, dark glass, quad round headlamps in a black grille, chunky
- * black bumpers and white-wall wheels with pale blue-grey hubs.
+ * black bumpers and white-wall wheels with pale blue-grey hubs. A true hatch: no boot, the rear glass runs
+ * steeply down to a flat, upright tail carrying the lamps.
  *
  * Same conventions as the rally coupe in carModel.ts: 1x scale in metres, car faces +z, local +x is the
  * car's left, ground at y = 0, one merged mesh per colour.
@@ -31,7 +32,7 @@ export function buildHatchShell(wheelZF: number, wheelZR: number, wheelR: number
   const b = new Builder(HATCH_COLORS)
   const W = 0.76
   const ZF = 1.95
-  const ZR = -1.92
+  const ZR = -1.75
   const sill = 0.26
   /** Shoulder line: low nose rising gently to the tail. */
   const waist = (z: number) => 0.7 + ((ZF - z) / (ZF - ZR)) * 0.1
@@ -44,17 +45,18 @@ export function buildHatchShell(wheelZF: number, wheelZR: number, wheelR: number
 
   // ── Greenhouse: dark glass, cream roof slab, cream C-pillars either side of the hatch glass ──
   const zWs = 0.62 // windscreen base
-  const zRg = -1.62 // rear glass base
+  const zRg = ZR // rear glass base: right at the tail (no boot)
+  const zRoofR = -1.42 // roof's rear edge, the top of the hatch glass
   const roof = 1.3
   const gx0 = W - 0.04
   const gx1 = W - 0.15
   b.hexa('glass', [
     [gx0, waist(zWs), zWs], [-gx0, waist(zWs), zWs], [-gx0, waist(zRg), zRg], [gx0, waist(zRg), zRg],
-    [gx1, roof, -0.06], [-gx1, roof, -0.06], [-gx1, roof, -1.2], [gx1, roof, -1.2],
+    [gx1, roof, -0.06], [-gx1, roof, -0.06], [-gx1, roof, zRoofR], [gx1, roof, zRoofR],
   ], ['bottom'])
   b.hexa('cream', [
-    [gx1 + 0.03, roof - 0.04, 0], [-gx1 - 0.03, roof - 0.04, 0], [-gx1 - 0.03, roof - 0.04, -1.26], [gx1 + 0.03, roof - 0.04, -1.26],
-    [gx1 + 0.02, roof + 0.04, -0.03], [-gx1 - 0.02, roof + 0.04, -0.03], [-gx1 - 0.02, roof + 0.04, -1.23], [gx1 + 0.02, roof + 0.04, -1.23],
+    [gx1 + 0.03, roof - 0.04, 0], [-gx1 - 0.03, roof - 0.04, 0], [-gx1 - 0.03, roof - 0.04, zRoofR - 0.06], [gx1 + 0.03, roof - 0.04, zRoofR - 0.06],
+    [gx1 + 0.02, roof + 0.04, -0.03], [-gx1 - 0.02, roof + 0.04, -0.03], [-gx1 - 0.02, roof + 0.04, zRoofR - 0.03], [gx1 + 0.02, roof + 0.04, zRoofR - 0.03],
   ], ['bottom'])
   for (const sx of [1, -1]) {
     // C-pillar: a cream wedge over the rear of each side window, sitting just proud of the glass.
@@ -63,8 +65,8 @@ export function buildHatchShell(wheelZF: number, wheelZR: number, wheelR: number
     const o1 = sx * (gx1 + 0.012)
     const i1 = sx * (gx1 - 0.22)
     b.hexa('cream', [
-      [o0, waist(-1.02), -1.02], [i0, waist(-1.02), -1.02], [i0, waist(zRg - 0.05), zRg - 0.05], [o0, waist(zRg - 0.05), zRg - 0.05],
-      [o1, roof, -0.9], [i1, roof, -0.9], [i1, roof, -1.25], [o1, roof, -1.25],
+      [o0, waist(-1.1), -1.1], [i0, waist(-1.1), -1.1], [i0, waist(zRg), zRg - 0.012], [o0, waist(zRg), zRg - 0.012],
+      [o1, roof, -1.0], [i1, roof, -1.0], [i1, roof, zRoofR - 0.04], [o1, roof, zRoofR - 0.04],
     ], ['bottom'])
     // A-pillar and B-pillar in body colour.
     const pill = (zb: number, zt: number, w: number) =>
@@ -112,7 +114,7 @@ export function buildHatchShell(wheelZF: number, wheelZR: number, wheelR: number
   ]
   b.quad('body', bonnet[0], bonnet[1], bonnet[2], bonnet[3], [0, 0, 1.2])
 
-  // ── Tail: lamps each side, reversing lamps between, bumper ──
+  // ── Tail: flat and upright under the hatch glass; lamps each side, reversing lamps between, bumper ──
   for (const sx of [1, -1]) {
     b.box('tail', 0.34, 0.15, 0.04, sx * 0.52, 0.62, ZR - 0.01, ['front'])
     b.box('reverse', 0.12, 0.09, 0.03, sx * 0.24, 0.62, ZR - 0.02, ['front'])

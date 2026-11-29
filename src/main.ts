@@ -108,7 +108,10 @@ function setWeather(w: Weather, time: TimeOfDay = 'day'): void {
   weatherView.set(w, time)
   carView.setLightLevel(weatherView.lightLevel, weatherView.beams, weatherView.night)
   ghost.setLightLevel(weatherView.lightLevel)
-  if (track) track.weatherGrip = weatherGrip(w)
+  if (track) {
+    track.weatherGrip = weatherGrip(w)
+    track.wet = w === 'rain' ? 1 : 0
+  }
   if (run) run.conditions = { weather: w, timeOfDay: time }
   sound.setRain(w === 'rain' ? 1 : 0)
   conditionsLabel = conditionsLabelOf(w, time)
@@ -148,6 +151,7 @@ let ghost: GhostView
 function setCar(def: CarDef): void {
   carDef = def
   applyCarTuning(def)
+  sound.setEngine(def.engine ?? 'rally')
   if (carView) {
     scene.remove(carView.root, ghost.view.root)
     carView.dispose()

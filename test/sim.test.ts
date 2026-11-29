@@ -746,3 +746,61 @@ describe('lamps', () => {
     expect(s.brakeLamp).toBe(1)
   })
 })
+
+describe('puddles', () => {
+  it('cover a small share of the ground in clusters of cells, the same every time', async () => {
+    const { inPuddle } = await import('../src/sim/puddles')
+    let n = 0
+    let total = 0
+    for (let x = -200; x < 200; x += 0.5)
+      for (let z = -200; z < 200; z += 0.5) {
+        total++
+        if (inPuddle(x, z)) n++
+      }
+    const share = n / total
+    expect(share).toBeGreaterThan(0.03)
+    expect(share).toBeLessThan(0.2)
+    expect(inPuddle(12.3, 45.6)).toBe(inPuddle(12.3, 45.6))
+  })
+
+  it('cost grip only on a wet Road, and tyres throw spray in the rain', async () => {
+    const { inPuddle } = await import('../src/sim/puddles')
+    // Find a puddle on the Road's centreline of a straight.
+    let pz = 0
+    for (let z = 100; z < 1000; z += 0.25) {
+      if (inPuddle(0, z) && inPuddle(-1.5, z) && inPuddle(1.5, z)) {
+        pz = z
+        break
+      }
+    }
+    expect(pz).toBeGreaterThan(0)
+    // Grip shows in how fast a full-lock turn rotates the car at speed.
+    const yawAt = (wet: number) => {
+      const t = straight('tarmac')
+      t.wet = wet
+      const s = new CarState()
+      placeCar(s, t, 2)
+      s.x = 0
+      s.z = pz
+      s.heading = 0
+      s.vz = 25
+      s.vx = 0
+      stepCar(s, { throttle: 1, brake: 0, steer: 1, handbrake: false }, t, SIM_DT)
+      return { yaw: Math.abs(s.yawRate), wet: s.wheelWet[0] }
+    }
+    const dry = yawAt(0)
+    const wet = yawAt(1)
+    expect(dry.wet).toBe(0)
+    // In the puddle: wet (2 = puddle) and less grip to turn with.
+    expect(wet.wet).toBe(2)
+    expect(wet.yaw).toBeLessThanOrEqual(dry.yaw)
+    // Drive a little on a wet Road: spray from the tyres.
+    const t = straight('tarmac')
+    t.wet = 1
+    const s = new CarState()
+    placeCar(s, t, 2)
+    for (let i = 0; i < 240; i++) stepCar(s, { throttle: 1, brake: 0, steer: 0, handbrake: false }, t, SIM_DT)
+    expect(Math.max(...s.spray)).toBeGreaterThan(0.2)
+    expect(Math.max(...s.dust)).toBe(0)
+  })
+})

@@ -9,6 +9,7 @@
  * DEcreases heading. Positive steer = right. Positive slip angle (β) = the car
  * is moving to the right of where its nose points.
  */
+import { inPuddle } from './puddles'
 import { circleVsObstacle, contact, type Obstacle } from './obstacles'
 import { tuning as T } from '../tuning'
 import { clamp, moveTowards, smoothstep, wrapAngle } from './math'
@@ -149,6 +150,10 @@ export class CarState {
   readonly wheelSand = new Float64Array(4)
   /** Dust kicked up by each wheel, 0..1 (visual). Only driven wheels on loose ground make any. */
   readonly dust = new Float64Array(4)
+  /** How wet the Road is under each wheel: 0 dry, up to 1 on a wet Road, 2 in a puddle. */
+  readonly wheelWet = new Float64Array(4)
+  /** Water spray thrown by each wheel, 0..1 (visual). */
+  readonly spray = new Float64Array(4)
 
   copyFrom(o: CarState): void {
     this.x = o.x
@@ -207,6 +212,8 @@ export class CarState {
     this.wheelGrass.set(o.wheelGrass)
     this.wheelSand.set(o.wheelSand)
     this.dust.set(o.dust)
+    this.wheelWet.set(o.wheelWet)
+    this.spray.set(o.spray)
   }
 }
 
@@ -510,6 +517,16 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
     s.wheelH[w] = q.onIsland ? q.height : (centerQ.onIsland ? centerQ.height : s.y) - 1
     let grip = q.wTarmac * T.tarmacGrip + q.wDirt * T.dirtGrip + q.wSand * T.sandGrip + q.wGrass * T.grassGrip
     if (!q.onIsland) grip *= 0.2
+    // A wet Road: puddles (whole Voronoi cells, drawn by the road shader) cost puddleGrip more.
+    let wet = 0
+    if (track.wet > 0 && q.roadness > 0.5) {
+      wet = track.wet
+      if (inPuddle(s.x + fx * lon + rx * lat, s.z + fz * lon + rz * lat)) {
+        grip *= 1 - T.puddleGrip * track.wet
+        wet *= 2
+      }
+    }
+    s.wheelWet[w] = wet
     wheelDrag[w] = q.wTarmac * T.tarmacDrag + q.wDirt * T.dirtDrag + q.wSand * T.sandDrag + q.wGrass * T.grassDrag
     speedFactor += 0.25 * (q.wTarmac * T.tarmacSpeed + q.wDirt * T.dirtSpeed + q.wSand * T.sandSpeed + q.wGrass * T.grassSpeed)
     if (w >= 2) rearSand += 0.5 * q.wSand
@@ -795,11 +812,19 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
         continue
       }
       const kick = Math.max(roll * 0.35, drive * (0.4 + 0.6 * roll), front ? s.skidF : s.skidR)
-      s.dust[w] = Math.min(1, s.wheelLoose[w] * kick)
+      // A wet Road doesn't raise dust.
+      s.dust[w] = Math.min(1, s.wheelLoose[w] * kick) * (1 - 0.85 * Math.min(1, s.wheelWet[w]))
+    }
+    // Spray off every tyre on a wet Road, growing with speed, much more through a puddle.
+    const sprayRoll = smoothstep(3, 30, speed)
+    for (let w = 0; w < 4; w++) {
+      const slide = w < 2 ? s.skidF : s.skidR
+      s.spray[w] = Math.min(1, s.wheelWet[w] * 0.5 * Math.max(sprayRoll, slide * 0.8) * (w < 2 ? 0.7 : 1))
     }
   } else {
     s.skidF = s.skidR = 0
     s.dust.fill(0)
+    s.spray.fill(0)
   }
 
   // ── Wheels spin ────────────────────────────────────────

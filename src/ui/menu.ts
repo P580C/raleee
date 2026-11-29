@@ -3,7 +3,8 @@
  * then RACE (or open the Stage editor). Stage cards show your best Time with the selected car. The 3D scene stays live
  * behind it, showing the chosen car on the chosen stage's start line.
  */
-import { CARS, type CarDef } from '../cars'
+import { CARS } from '../cars'
+import { carThumb } from '../render/carThumb'
 import { listTracks, trackDataOf, isPieceTrack, type TrackEntry } from '../tracks/registry'
 import { Track, type TrackData } from '../sim/track'
 import { formatTime } from './hud'
@@ -81,44 +82,6 @@ function drawThumb(canvas: HTMLCanvasElement, data: TrackData): void {
 function trackLength(data: TrackData): number {
   const t = new Track(data)
   return t.finishS - t.ps[t.startIdx]
-}
-
-const WHEELS = (xs: number[], r: number, y = 38) =>
-  xs.map((x) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#2c2d33"/><circle cx="${x}" cy="${y}" r="${r / 2}" fill="#f3f3ef"/>`).join('')
-
-/** Side view of a car in its colours (tiny inline SVG). */
-function carSvg(car: CarDef): string {
-  const [body, top, trim] = car.swatch
-  const open = '<svg viewBox="0 0 120 52" aria-hidden="true">'
-  if (car.profile === 'van')
-    return `${open}
-    <path d="M10 37 L10 14 Q11 6 20 6 L110 6 L112 12 L112 37 Z" fill="${body}"/>
-    <path d="M10 24 L10 14 Q11 6 20 6 L110 6 L112 12 L112 24 Z" fill="${top}"/>
-    <rect x="22" y="2" width="76" height="4" rx="2" fill="${trim}"/>
-    <rect x="16" y="11" width="14" height="9" fill="#4f7595"/><rect x="36" y="11" width="16" height="9" fill="#4f7595"/>
-    <rect x="58" y="11" width="16" height="9" fill="#4f7595"/><rect x="80" y="11" width="16" height="9" fill="#4f7595"/>
-    <rect x="6" y="35" width="12" height="4" rx="1" fill="${top}"/><rect x="104" y="35" width="12" height="4" rx="1" fill="${top}"/>
-    ${WHEELS([28, 92], 7, 40)}
-  </svg>`
-  if (car.profile === 'mini')
-    return `${open}
-    <path d="M20 36 L21 24 L34 22 L38 10 L84 10 L86 22 L100 24 L100 36 Z" fill="${body}"/>
-    <path d="M41 12 L82 12 L84 22 L37 22 Z" fill="#4f7595"/>
-    <rect x="37" y="7" width="49" height="4" rx="1" fill="${top}"/>
-    <rect x="58" y="12" width="3" height="10" fill="${body}"/>
-    <rect x="16" y="33" width="10" height="4" rx="1" fill="#c9cdd2"/><rect x="94" y="33" width="10" height="4" rx="1" fill="#c9cdd2"/>
-    ${WHEELS([34, 86], 7.5, 38)}
-  </svg>`
-  return `${open}
-    <path d="M8 34 L10 24 L30 20 L44 8 L84 8 L98 20 L112 22 L114 34 Z" fill="${body}"/>
-    <path d="M46 10 L82 10 L94 20 L36 20 Z" fill="#4f7595"/>
-    <path d="M44 8 L84 8 L86 11 L42 11 Z" fill="${top}"/>
-    <rect x="8" y="30" width="106" height="5" fill="${top}"/>
-    <rect x="12" y="25" width="98" height="2.5" fill="${trim}"/>
-    <rect x="4" y="33" width="14" height="5" rx="1" fill="#2c2d33"/>
-    <rect x="104" y="33" width="14" height="5" rx="1" fill="#2c2d33"/>
-    ${WHEELS([30, 92], 9)}
-  </svg>`
 }
 
 function bars(n: number): string {
@@ -241,7 +204,7 @@ export class Menu {
       const owned = this.act.owns(car.id)
       const c = document.createElement('button')
       c.className = 'card car-card' + (car.id === this.carId ? ' sel' : '') + (owned ? '' : ' roam-only')
-      c.innerHTML = `${carSvg(car)}<b>${car.name}</b>${owned ? '' : '<em class="tag">FREE ROAM ONLY</em>'}<small>${car.blurb}</small>
+      c.innerHTML = `<img class="car-pic" alt=""><b>${car.name}</b>${owned ? '' : '<em class="tag">FREE ROAM ONLY</em>'}<small>${car.blurb}</small>
         <div class="stats"><span>POWER</span>${bars(car.stats.power)}<span>GRIP</span>${bars(car.stats.grip)}<span>DRIFT</span>${bars(car.stats.drift)}</div>`
       c.addEventListener('click', () => {
         this.carId = car.id
@@ -251,6 +214,8 @@ export class Menu {
         this.renderTracks()
       })
       this.carsEl.appendChild(c)
+      const img = c.querySelector('img')!
+      void carThumb(car).then((url) => (img.src = url))
     }
     const owned = this.act.owns(this.carId)
     this.raceBtn.disabled = !owned

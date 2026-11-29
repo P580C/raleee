@@ -3,7 +3,9 @@
  *
  *  - Engine: two detuned saws and a sub sine through a low-pass, pitched by RPM. RPM comes from the
  *    hidden 5-speed gearbox (GEAR_TOPS), so upshifts drop the note; wheelspin, air and slides let it
- *    flare towards the throttle. A short cut on each upshift and the odd pop on lift-off.
+ *    flare towards the throttle. A short cut on each upshift and the odd pop on lift-off. The air-cooled
+ *    engine (the BW Holf) revs low, sits behind a darker filter and is chopped into putts once per
+ *    revolution, with no pops or blow-off.
  *  - Tyres: band-passed noise squeal from the skid strength on tarmac; a gravel crunch on dirt, a soft
  *    hiss on sand and a low rumble Off-road, from the per-wheel ground under the car.
  *  - Wind with speed; rain on the roof as sparse grains of uneven strength over a faint bed, swelling and
@@ -17,10 +19,41 @@ import { GEAR_TOPS, type CarState, type Controls } from '../sim/vehicle'
 import { tuning as T } from '../tuning'
 import { settings } from '../ui/settings'
 
-const IDLE_RPM = 950
-const REDLINE = 7400
-/** Engine note relative to the true firing frequency (0.9 = 10% lower). */
-const PITCH = 0.9
+/** Engine note relative to the true firing frequency (0.72 = 28% lower). */
+const PITCH = 0.72
+
+export type EngineKind = 'rally' | 'v6' | 'midship' | 'aircooled'
+
+interface EngineSound {
+  idle: number
+  redline: number
+  /** Note relative to the rally four (on top of PITCH). */
+  pitch: number
+  /** Second saw's frequency as a multiple of the firing note (1.5 = a fifth up; below 1 = a deep growl). */
+  harm: number
+  /** How fast the revs climb and fall (1/s). */
+  rise: number
+  fall: number
+  /** Once-per-revolution putt depth (0 = none). */
+  putt: number
+  filterBase: number
+  filterRev: number
+  filterLoad: number
+  gain: number
+  /** Exhaust pop volume (0 = no pops, blow-off or limiter: a calm engine). */
+  bang: number
+}
+
+const ENGINES: Record<EngineKind, EngineSound> = {
+  // Revvy rally four (the coupe and the Mini).
+  rally: { idle: 950, redline: 7400, pitch: 1, harm: 1.5, rise: 9, fall: 5, putt: 0, filterBase: 260, filterRev: 1500, filterLoad: 1400, gain: 1, bang: 1 },
+  // Lower, lazier V6 (the Camper Van): 20% lower, revs out sooner, a deeper growl under the note.
+  v6: { idle: 850, redline: 6000, pitch: 0.8, harm: 0.75, rise: 7, fall: 4, putt: 0, filterBase: 230, filterRev: 1200, filterLoad: 1200, gain: 1.05, bang: 1 },
+  // Mid-engined Group B: the rally note, revving much quicker, with big bangs.
+  midship: { idle: 1000, redline: 7800, pitch: 1, harm: 1.5, rise: 16, fall: 9, putt: 0, filterBase: 280, filterRev: 1600, filterLoad: 1500, gain: 1, bang: 1.8 },
+  // Lazy air-cooled flat four (the BW Holf): low revs, muffled, every revolution a soft putt.
+  aircooled: { idle: 800, redline: 4400, pitch: 1, harm: 1.5, rise: 9, fall: 5, putt: 0.42, filterBase: 170, filterRev: 520, filterLoad: 420, gain: 1.15, bang: 0 },
+}
 /** Smoothing time constant for continuous sounds (s). */
 const TC = 0.04
 
@@ -35,6 +68,12 @@ export class Sound {
   private saw1!: OscillatorNode
   private saw2!: OscillatorNode
   private sub!: OscillatorNode
+  /** Putt: a once-per-revolution amplitude chop (depth 0 for the rally engine). */
+  private puttLfo!: OscillatorNode
+  private puttDepth!: GainNode
+  private puttAmp!: GainNode
+  private eng = ENGINES.rally
+  private engKind: EngineKind = 'rally'
   // Ground and air (all from one looping noise source)
   private squealGain!: GainNode
   private squealFilter!: BiquadFilterNode
@@ -44,7 +83,7 @@ export class Sound {
   private windGain!: GainNode
   private rainGain!: GainNode
 
-  private rpm = IDLE_RPM
+  private rpm = ENGINES.rally.idle
   private gear = 1
   /** Time left in the upshift throttle cut (s). */
   private shiftCut = 0
@@ -124,7 +163,18 @@ export class Sound {
     this.saw1.connect(mix)
     this.saw2.connect(mix)
     this.sub.connect(subGain).connect(mix)
-    mix.connect(shaper).connect(this.engFilter).connect(this.engGain).connect(this.master)
+    // Putt: a falling saw at the revolution rate pulls the gain down between pulses (sharp attack, decay).
+    this.puttAmp = ctx.createGain()
+    this.puttAmp.gain.value = 1
+    this.puttLfo = ctx.createOscillator()
+    this.puttLfo.type = 'sawtooth'
+    this.puttLfo.frequency.value = 13
+    this.puttDepth = ctx.createGain()
+    this.puttDepth.gain.value = 0
+    this.puttLfo.connect(this.puttDepth).connect(this.puttAmp.gain)
+    this.puttLfo.start()
+    mix.connect(shaper).connect(this.engFilter).connect(this.puttAmp).connect(this.engGain).connect(this.master)
+    this.setEngine(this.engKind)
     this.saw1.start()
     this.saw2.start()
     this.sub.start()
@@ -199,6 +249,17 @@ export class Sound {
     else if (this.ctx) void this.ctx.suspend()
   }
 
+  /** The engine for the car being driven. */
+  setEngine(kind: EngineKind): void {
+    this.engKind = kind
+    this.eng = ENGINES[kind]
+    if (!this.ctx) return
+    const d = this.eng.putt
+    // gain = (1 - d) - d * saw: peaks at 1 on each putt, falls to 1 - 2d before the next.
+    this.puttAmp.gain.value = 1 - d
+    this.puttDepth.gain.value = -d
+  }
+
   /** How hard it's raining, 0..1 (the roof patter). */
   setRain(amount: number): void {
     this.rain = amount
@@ -226,7 +287,11 @@ export class Sound {
     const g = Math.max(1, Math.min(GEAR_TOPS.length, s.gear))
     if (g > this.gear && c.throttle > 0.3) this.shiftCut = 0.09
     // Downshifts at speed: the turbo dumps its boost and the exhaust crackles.
-    if (g < this.gear && speed > 8 && t - this.lastDownshift > 0.5) {
+    const E = this.eng
+    const IDLE_RPM = E.idle
+    const REDLINE = E.redline
+    const calm = E.bang <= 0
+    if (!calm && g < this.gear && speed > 8 && t - this.lastDownshift > 0.5) {
       this.lastDownshift = t
       this.downshift(t, Math.min(1, speed / top + 0.3))
     }
@@ -239,24 +304,25 @@ export class Sound {
     if (speed < 3) want = Math.max(want, freeRpm * 0.9)
     want = Math.min(REDLINE, want)
     // The engine revs up quicker than it falls.
-    const rate = want > this.rpm ? 9 : 5
+    const rate = want > this.rpm ? E.rise : E.fall
     this.rpm += (want - this.rpm) * Math.min(1, rate * dt)
     // Limiter buzz at the redline.
-    const limiter = this.rpm > REDLINE * 0.97 && c.throttle > 0.5 ? (Math.sin(t * 90) > 0 ? 0.6 : 1) : 1
+    const limiter = !calm && this.rpm > REDLINE * 0.97 && c.throttle > 0.5 ? (Math.sin(t * 90) > 0 ? 0.6 : 1) : 1
 
     this.shiftCut = Math.max(0, this.shiftCut - dt)
     const load = this.shiftCut > 0 ? 0.1 : c.throttle
     // Four cylinders fire twice per revolution; PITCH lowers the whole note.
-    const fire = (this.rpm / 60) * 2 * PITCH
+    const fire = (this.rpm / 60) * 2 * PITCH * E.pitch
     this.saw1.frequency.setTargetAtTime(fire, t, TC)
-    this.saw2.frequency.setTargetAtTime(fire * 1.5, t, TC)
+    this.saw2.frequency.setTargetAtTime(fire * E.harm, t, TC)
     this.sub.frequency.setTargetAtTime(fire * 0.5, t, TC)
+    this.puttLfo.frequency.setTargetAtTime(this.rpm / 60, t, TC)
     const r = (this.rpm - IDLE_RPM) / (REDLINE - IDLE_RPM)
-    this.engFilter.frequency.setTargetAtTime(260 + r * 1500 + load * 1400, t, TC)
-    this.engGain.gain.setTargetAtTime((0.13 + load * 0.12 + r * 0.06) * limiter, t, TC)
+    this.engFilter.frequency.setTargetAtTime(E.filterBase + r * E.filterRev + load * E.filterLoad, t, TC)
+    this.engGain.gain.setTargetAtTime((0.13 + load * 0.12 + r * 0.06) * limiter * E.gain, t, TC)
 
     // A crackle of pops on lifting off at high revs: more the higher the revs.
-    if (this.lastThrottle > 0.7 && c.throttle < 0.1 && r > 0.55 && Math.random() < 0.7)
+    if (!calm && this.lastThrottle > 0.7 && c.throttle < 0.1 && r > 0.55 && Math.random() < 0.7)
       this.crackle(t + 0.05 + Math.random() * 0.06, 3 + Math.floor(Math.random() * (2 + 4 * r)))
     this.lastThrottle = c.throttle
 
@@ -357,7 +423,7 @@ export class Sound {
   /** A burst of exhaust pops on lift-off: badabadabadum, irregular and dying away. */
   private crackle(at: number, count: number): void {
     for (let i = 0; i < count; i++) {
-      this.pop(at, 1 - (i / count) * 0.6)
+      this.pop(at, (1 - (i / count) * 0.6) * this.eng.bang)
       at += 0.045 + Math.random() * 0.06
     }
   }
