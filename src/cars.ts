@@ -4,6 +4,9 @@
  */
 import type { Group } from 'three'
 import { buildHatchShell, HATCH_ARCH_RISE, HATCH_COLORS, HATCH_WHEEL } from './render/carHatch'
+import { buildCamperShell, CAMPER_ARCH_RISE, CAMPER_COLORS, CAMPER_WHEEL } from './render/carCamper'
+import { buildMidshipShell, MIDSHIP_ARCH_RISE, MIDSHIP_COLORS, MIDSHIP_WHEEL } from './render/carMidship'
+import { buildMiniShell, MINI_ARCH_RISE, MINI_COLORS, MINI_WHEEL } from './render/carMini'
 import { ARCH_RISE, buildCarShell, CAR_COLORS, RALLY_WHEEL, type WheelStyle } from './render/carModel'
 import { tuning, type Tuning } from './tuning'
 
@@ -14,6 +17,8 @@ export interface CarDef {
   blurb: string
   /** Menu card swatch: body, roof / band, trim. */
   swatch: [string, string, string]
+  /** Menu card side view (default coupe). */
+  profile?: 'coupe' | 'mini' | 'van'
   /** The Class it races in (Championships are for one Class each). */
   carClass: string
   /** Price in the shop. */
@@ -27,7 +32,8 @@ export interface CarDef {
   /** Lamp centres on the shell (1x model scale, +x = car's left, +z = forward) for glows and beams.
    *  Head lamps: [x, y, z, size]; tail lamps: [x, y, z]. */
   lamps: { head: [number, number, number, number][]; tail: [number, number, number][] }
-  /** Handling overrides on top of tuning.ts. */
+  /** Handling overrides on top of tuning.ts. Wheel positions (cgToFront, cgToRear, trackWidth, wheelRadius)
+   *  and the collision circles may be overridden too, for a car with its own proportions. */
   tuning: Partial<Tuning>
 }
 
@@ -68,6 +74,72 @@ export const CARS: CarDef[] = [
     },
     // Two-wheel drive: no 4WD pull, less power, and a rear that lets go sooner.
     tuning: { awdPull: 0, driveFront: 0, engineForce: 17000, topSpeed: 52, gripFront: 1.7, gripRear: 1.85, slideGrip: 0.8, frontLatGrip: 0, handbrakeFrontGrip: 0 },
+  },
+  {
+    id: 'midship',
+    name: 'Midship B',
+    blurb: 'Mid-engined 4WD. Turns in sharp, rotates on a lift.',
+    carClass: 'Group B',
+    price: 42000,
+    swatch: [MIDSHIP_COLORS.body, MIDSHIP_COLORS.blue, MIDSHIP_COLORS.black],
+    stats: { power: 5, grip: 4, drift: 4 },
+    buildShell: buildMidshipShell,
+    wheel: MIDSHIP_WHEEL,
+    archRise: MIDSHIP_ARCH_RISE,
+    lamps: {
+      head: [[0.5, 0.48, 1.98, 1], [-0.5, 0.48, 1.98, 1], [0.24, 0.36, 2.04, 0.6], [-0.24, 0.36, 2.04, 0.6]],
+      tail: [[0.47, 0.62, -1.98], [-0.47, 0.62, -1.98]],
+    },
+    // A touch more power, a livelier rear and a quicker nose than the coupe; a little less 4WD pull.
+    tuning: { engineForce: 27000, topSpeed: 61, gripRear: 2.15, awdPull: 0.32, yawResponse: 16, liftTurnIn: 0.45, carGyration: 2.0 },
+  },
+  {
+    id: 'mini',
+    name: 'Pocket Rocket',
+    blurb: 'Tiny 60s front-driver. Darts into corners, tucks in on a lift.',
+    carClass: 'Clubman',
+    price: 9000,
+    swatch: [MINI_COLORS.body, MINI_COLORS.white, MINI_COLORS.black],
+    profile: 'mini',
+    stats: { power: 2, grip: 4, drift: 4 },
+    buildShell: buildMiniShell,
+    wheel: MINI_WHEEL,
+    archRise: MINI_ARCH_RISE,
+    lamps: {
+      head: [[0.48, 0.58, 1.52, 0.9], [-0.48, 0.58, 1.52, 0.9], [0.2, 0.36, 1.62, 0.6], [-0.2, 0.36, 1.62, 0.6]],
+      tail: [[0.58, 0.6, -1.52], [-0.58, 0.6, -1.52]],
+    },
+    // Short and narrow (its own wheel positions and collision circles). Front-drive: the pull is the front
+    // wheels dragging the nose round; it rotates readily on a lift and rolls a bit more.
+    tuning: {
+      cgToFront: 2.0, cgToRear: 2.05, trackWidth: 2.7, wheelRadius: 0.56, carRadius: 1.55, carCircleOffset: 1.45, carGyration: 1.8,
+      engineForce: 18500, topSpeed: 50, awdPull: 0.25, gripFront: 2.0, gripRear: 1.9, slideGrip: 0.82, yawResponse: 17,
+      liftTurnIn: 0.5, frontLatGrip: 0.3, rollPerG: 0.055,
+    },
+  },
+  {
+    id: 'camper',
+    name: 'Camper Van',
+    blurb: 'Slow, comfy and in no hurry at all. Surf\'s up.',
+    carClass: 'Camper',
+    price: 2500,
+    swatch: [CAMPER_COLORS.body, CAMPER_COLORS.cream, CAMPER_COLORS.board],
+    profile: 'van',
+    stats: { power: 1, grip: 2, drift: 2 },
+    buildShell: buildCamperShell,
+    wheel: CAMPER_WHEEL,
+    archRise: CAMPER_ARCH_RISE,
+    lamps: {
+      head: [[0.58, 0.74, 1.84, 0.9], [-0.58, 0.74, 1.84, 0.9]],
+      tail: [[0.68, 0.9, -2.27], [-0.68, 0.9, -2.27]],
+    },
+    // The easter egg: rear-drive, gentle power, low top speed, lazy steering and lots of wallowy body roll.
+    tuning: {
+      trackWidth: 2.9, carCircleOffset: 2.3, carGyration: 2.4,
+      engineForce: 9000, topSpeed: 31, awdPull: 0, driveFront: 0, gripFront: 1.5, gripRear: 1.7, slideGrip: 0.85,
+      frontLatGrip: 0, handbrakeFrontGrip: 0.3, yawResponse: 8, steerRate: 5, steerReturnRate: 5, turnRadiusLow: 6.5,
+      rollStiffness: 32, rollDamping: 3.2, rollPerG: 0.1, maxRoll: 0.2, pitchStiffness: 32, pitchDamping: 3.2, pitchPerG: 0.08, maxPitch: 0.16,
+    },
   },
 ]
 

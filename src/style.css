@@ -760,6 +760,25 @@ body {
   color: #fff;
   box-shadow: 4px 4px 0 var(--ink);
 }
+.menu-race:disabled {
+  font-size: 20px;
+  background: #b9b9bd;
+  box-shadow: none;
+  cursor: default;
+}
+.car-card em.tag {
+  font-size: 10px;
+  font-weight: 900;
+  font-style: normal;
+  letter-spacing: 0.1em;
+  color: #fff;
+  background: var(--ink);
+  border-radius: 4px;
+  padding: 1px 5px;
+}
+.car-card.roam-only svg {
+  opacity: 0.75;
+}
 .menu-race:active {
   transform: translate(2px, 2px);
   box-shadow: 2px 2px 0 var(--ink);

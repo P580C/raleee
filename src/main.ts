@@ -126,8 +126,7 @@ const session = new ChampionshipSession({
   rand: Math.random,
   startingCar: STARTING_CAR,
 })
-// Time Trial offers only the cars you own (a ?car= link may still pick any, for testing).
-if (!params.get('car') && !session.owns(selection.car)) selection.car = STARTING_CAR
+// Any car can go Free Roaming; Time Trial (menu RACE) needs one you own.
 
 const sound = new Sound()
 const input = new Input(app)
@@ -614,7 +613,6 @@ function showMenu(fromEditor = false): void {
   marshals.clear()
   clearCarCondition()
   hud.setRestartVisible(true)
-  if (!session.owns(selection.car)) selection.car = STARTING_CAR
   if (carDef.id !== selection.car) setCar(carById(selection.car))
   loadStage(selection.track, fromEditor)
   setWeather('clear')
