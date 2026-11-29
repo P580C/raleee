@@ -1415,3 +1415,23 @@ body {
   letter-spacing: 0.06em;
   vertical-align: middle;
 }
+.menu-sound {
+  position: absolute;
+  top: calc(10px + env(safe-area-inset-top));
+  left: calc(10px + env(safe-area-inset-left));
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 15px;
+  border: 2px solid var(--ink);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.menu-sound.off {
+  opacity: 0.55;
+}

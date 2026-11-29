@@ -1,10 +1,24 @@
 /**
- * Track mesh generated from Track samples: the road on its own (no terrain or scenery yet), as a slab with
- * a surface coloured by surface type, edge lines, a double-width centre dash and chequered start/finish
- * lines. Everything is merged into one geometry.
+ * Road mesh generated from Track samples: a flat surface coloured by Surface (no sides: it lies on the
+ * floor like a painted strip), white edge lines, a centre line (dashed, solid in corners) and chequered
+ * start/finish lines. Everything is merged into one geometry.
  */
-import { BufferAttribute, BufferGeometry, Color, DoubleSide, Group, LessDepth, type Material, Mesh, MeshBasicMaterial, type Object3D, ShadowMaterial } from 'three'
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  Group,
+  type Material,
+  Mesh,
+  MeshBasicMaterial,
+  NotEqualStencilFunc,
+  type Object3D,
+  ReplaceStencilOp,
+  ShadowMaterial,
+} from 'three'
 import { matte } from './materials'
+import { roadSurfaceMaterial } from './roadSurface'
 import type { Junction, Track } from '../sim/track'
 
 /**
@@ -26,25 +40,40 @@ const STRIPE_EMISSIVE = '#4c6200'
 /** Stripes at night: a dim neutral grey glow, so the lines are just readable in the dark. */
 const NIGHT_STRIPE_EMISSIVE = '#3c3c3c'
 const WHITE = new Color('#ffffff')
-/** How deep the road slab is below its surface (m): gives it visible sides against the floor. */
-const SLAB = 0.8
-/** Edge line width (m), outside the driving surface. Centre dash is 2x the old 0.26 m. */
+/** Edge line width (m), outside the driving surface. */
 const EDGE_W = 0.35
-const DASH_W = 0.52
+/** Centre line: width, and dash length and gap (m), solid where the Road curves tighter than CORNER_R. */
+const DASH_W = 0.35
+const DASH_ON = 3.3
+const DASH_OFF = 3
+const DASH_PERIOD = DASH_ON + DASH_OFF
+/** Curves tighter than this radius (m) get a solid centre line instead of dashes. */
+const CORNER_R = 90
+
+/** No Surface mosaic: the vertex colour is drawn as it is (see roadSurface.ts). */
+const NO_SURF: readonly number[] = [0, 0, 0, 0]
 
 class GeoBuilder {
   pos: number[] = []
   col: number[] = []
+  /** Per vertex: tarmac, dirt, sand weights and the mosaic flag (roadSurface.ts). */
+  surf: number[] = []
 
-  tri(ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number, c1: Color, c2: Color, c3: Color): void {
+  tri(
+    ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number,
+    c1: Color, c2: Color, c3: Color,
+    s1 = NO_SURF, s2 = NO_SURF, s3 = NO_SURF,
+  ): void {
     this.pos.push(ax, ay, az, bx, by, bz, cx, cy, cz)
     this.col.push(c1.r, c1.g, c1.b, c2.r, c2.g, c2.b, c3.r, c3.g, c3.b)
+    this.surf.push(...s1, ...s2, ...s3)
   }
 
   build(): BufferGeometry {
     const g = new BufferGeometry()
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3))
     g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3))
+    g.setAttribute('surf', new BufferAttribute(new Float32Array(this.surf), 4))
     g.computeVertexNormals()
     return g
   }
@@ -118,6 +147,7 @@ export function buildTrackView(track: Track, opts: TrackViewOptions = {}): Group
     yB: number,
     color: (i: number, out: Color) => Color,
     filter?: (i: number) => boolean,
+    surfAt?: (i: number) => readonly number[],
   ) => {
     const i0 = Math.max(0, opts.from ?? 0)
     const i1 = Math.min(segs, opts.to ?? segs)
@@ -137,14 +167,16 @@ export function buildTrackView(track: Track, opts: TrackViewOptions = {}): Group
       const ajz = track.pz[j] + rz(j) * latA
       const bjx = track.px[j] + rx(j) * latB
       const bjz = track.pz[j] + rz(j) * latB
-      geo.tri(aix, ei + yA, aiz, bix, ei + yB, biz, ajx, ej + yA, ajz, ci, ci, cj)
-      geo.tri(bix, ei + yB, biz, bjx, ej + yB, bjz, ajx, ej + yA, ajz, ci, cj, cj)
+      const si = surfAt ? surfAt(i) : NO_SURF
+      const sj = surfAt ? surfAt(j) : NO_SURF
+      geo.tri(aix, ei + yA, aiz, bix, ei + yB, biz, ajx, ej + yA, ajz, ci, ci, cj, si, si, sj)
+      geo.tri(bix, ei + yB, biz, bjx, ej + yB, bjz, ajx, ej + yA, ajz, ci, cj, cj, si, sj, sj)
     }
   }
 
   const solid = (c: Color) => (_i: number, out: Color) => out.copy(c)
-  // Surface colours fade over about 2 x VISUAL_BLEND metres where the Surface changes (the physics blend is
-  // much shorter; this is only how it looks: dirt washing onto tarmac rather than a hard edge).
+  // Where the Surface changes, the drawn weights cross over across about 2 x VISUAL_BLEND metres (the
+  // physics blend is much shorter); the road shader turns that into a ragged edge of Voronoi cells.
   const visTarmac = smoothWeights(track.wt, track.closed, VISUAL_BLEND)
   const visDirt = smoothWeights(track.wd, track.closed, VISUAL_BLEND)
   const visSand = smoothWeights(track.ws, track.closed, VISUAL_BLEND)
@@ -158,36 +190,21 @@ export function buildTrackView(track: Track, opts: TrackViewOptions = {}): Group
       C.tarmac.b * a + C.dirt.b * b + C.sand.b * c,
     )
   }
+  // The same weights drive the Voronoi Surface mosaic (roadSurface.ts) on the top and sides of the slab.
+  const surfs: number[][] = []
+  for (let i = 0; i < n; i++) surfs.push([visTarmac[i], visDirt[i], visSand[i], 1])
+  const surfAt = (i: number) => surfs[i]
 
-  // Road slab sides (the road floats on its own over the floor).
   const outer = half + EDGE_W
-  strip(outer, 0.02, outer, -SLAB, roadColor)
-  strip(-outer, -SLAB, -outer, 0.02, roadColor)
-  // End caps on a point-to-point stage (both windings, so whichever faces outward draws).
-  if (!track.closed) {
-    for (const i of [0, n - 1]) {
-      const c = roadColor(i, tmp1)
-      const e = track.pe[i]
-      const lx = track.px[i] - rx(i) * outer
-      const lz = track.pz[i] - rz(i) * outer
-      const qx = track.px[i] + rx(i) * outer
-      const qz = track.pz[i] + rz(i) * outer
-      for (const flip of [false, true]) {
-        const [ax, az, bx, bz] = flip ? [qx, qz, lx, lz] : [lx, lz, qx, qz]
-        geo.tri(ax, e + 0.025, az, bx, e + 0.025, bz, bx, e - SLAB, bz, c, c, c)
-        geo.tri(ax, e + 0.025, az, bx, e - SLAB, bz, ax, e - SLAB, az, c, c, c)
-      }
-    }
-  }
 
   // Road surface.
-  strip(-half, 0.025, half, 0.025, roadColor)
+  strip(-half, 0.025, half, 0.025, roadColor, undefined, surfAt)
 
-  // Stripes go in their own mesh: edge lines, then centre dashes on tarmac (3 m on, 3 m off, double width).
+  // Stripes go in their own mesh: edge lines, then the centre line on tarmac (dashed, solid in corners).
   geo = lines
   strip(half, 0.02, outer, 0.02, solid(WHITE))
   strip(-outer, 0.02, -half, 0.02, solid(WHITE))
-  strip(-DASH_W / 2, 0.035, DASH_W / 2, 0.035, solid(WHITE), (i) => track.wt[i] > 0.6 && Math.floor((track.ps[i] + (opts.dashOffset ?? 0)) / 3) % 2 === 0)
+  centreLine(track, lines, opts, inJunction)
 
   // Chequered start and finish lines across the road.
   const chequer = (at: number) => {
@@ -212,7 +229,7 @@ export function buildTrackView(track: Track, opts: TrackViewOptions = {}): Group
 
   for (const j of track.junctions) buildJunction(j, half, road, lines)
 
-  const roadMesh = new Mesh(road.build(), matte({ vertexColors: true }))
+  const roadMesh = new Mesh(road.build(), roadSurfaceMaterial(C))
   roadMesh.receiveShadow = true
   roadMesh.castShadow = true
   const lineMat = matte({ color: WHITE, emissive: STRIPE_EMISSIVE })
@@ -228,11 +245,110 @@ export function buildTrackView(track: Track, opts: TrackViewOptions = {}): Group
 }
 
 /**
+ * Where the Road is a corner (per sample): curvature, averaged over a few metres, tighter than CORNER_R.
+ * Short gaps between corners are filled and very short corners dropped, so the line doesn't flicker
+ * between solid and dashed through an S-bend or a wobble in a spline.
+ */
+function cornerFlags(track: Track): Uint8Array {
+  const n = track.n
+  const curv = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    const a = track.closed ? (i - 1 + n) % n : Math.max(0, i - 1)
+    const b = track.closed ? (i + 1) % n : Math.min(n - 1, i + 1)
+    if (a === b) continue
+    const cross = track.tx[a] * track.tz[b] - track.tz[a] * track.tx[b]
+    const dot = track.tx[a] * track.tx[b] + track.tz[a] * track.tz[b]
+    let ds = track.ps[b] - track.ps[a]
+    if (ds <= 0) ds += track.length
+    curv[i] = Math.abs(Math.atan2(cross, dot)) / Math.max(1e-3, ds)
+  }
+  const at = (i: number) => (track.closed ? (i + n) % n : Math.min(n - 1, Math.max(0, i)))
+  // Average over about ±3 m.
+  const step = n > 1 ? Math.max(0.1, track.length / (n - 1)) : 1
+  const w = Math.max(1, Math.round(3 / step))
+  const flag = new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    let sum = 0
+    for (let k = -w; k <= w; k++) sum += curv[at(i + k)]
+    flag[i] = sum / (2 * w + 1) > 1 / CORNER_R ? 1 : 0
+  }
+  // Fill gaps shorter than one dash period; drop corners shorter than a dash.
+  const runs = (value: number, maxLen: number, to: number) => {
+    let i = 0
+    while (i < n) {
+      if (flag[i] !== value) {
+        i++
+        continue
+      }
+      let j = i
+      while (j < n && flag[j] === value) j++
+      const len = track.ps[Math.min(n - 1, j)] - track.ps[i]
+      if (len < maxLen && i > 0 && j < n) for (let k = i; k < j; k++) flag[k] = to
+      i = j
+    }
+  }
+  runs(0, DASH_PERIOD, 1)
+  runs(1, DASH_ON, 0)
+  return flag
+}
+
+/** The centre line on tarmac: dashes cut exactly along the Road (not to whole samples), solid in corners. */
+function centreLine(track: Track, g: GeoBuilder, opts: TrackViewOptions, inJunction: Uint8Array): void {
+  const n = track.n
+  const segs = track.closed ? n : n - 1
+  const corner = cornerFlags(track)
+  const off = opts.dashOffset ?? 0
+  const y = 0.035
+  const hw = DASH_W / 2
+  const i0 = Math.max(0, opts.from ?? 0)
+  const i1 = Math.min(segs, opts.to ?? segs)
+  const piece = (i: number, j: number, f0: number, f1: number) => {
+    const p = (f: number, lat: number, out: number[]) => {
+      const x0 = track.px[i] - track.tz[i] * lat
+      const z0 = track.pz[i] + track.tx[i] * lat
+      const x1 = track.px[j] - track.tz[j] * lat
+      const z1 = track.pz[j] + track.tx[j] * lat
+      out[0] = x0 + (x1 - x0) * f
+      out[1] = track.pe[i] + (track.pe[j] - track.pe[i]) * f + y
+      out[2] = z0 + (z1 - z0) * f
+      return out
+    }
+    const a = p(f0, -hw, [0, 0, 0])
+    const b = p(f0, hw, [0, 0, 0])
+    const c = p(f1, -hw, [0, 0, 0])
+    const d = p(f1, hw, [0, 0, 0])
+    g.tri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], WHITE, WHITE, WHITE)
+    g.tri(b[0], b[1], b[2], d[0], d[1], d[2], c[0], c[1], c[2], WHITE, WHITE, WHITE)
+  }
+  for (let i = i0; i < i1; i++) {
+    const j = (i + 1) % n
+    if (inJunction[i] || inJunction[j]) continue
+    if (track.wt[i] <= 0.6) continue
+    if (corner[i] && corner[j]) {
+      piece(i, j, 0, 1)
+      continue
+    }
+    const sa = track.ps[i] + off
+    const len = j === 0 ? track.length - track.ps[i] : track.ps[j] - track.ps[i]
+    if (len <= 1e-4) continue
+    const sb = sa + len
+    for (let ps = Math.floor(sa / DASH_PERIOD) * DASH_PERIOD; ps < sb; ps += DASH_PERIOD) {
+      const lo = Math.max(sa, ps)
+      const hi = Math.min(sb, ps + DASH_ON)
+      if (hi > lo) piece(i, j, (lo - sa) / len, (hi - sa) / len)
+    }
+  }
+}
+
+/**
  * Ground: the drivable island (track.island either side) at road height that shows only shadows, so the
  * floor keeps its exact colour everywhere else. It is opaque to depth, so the road sits on it. On the
- * inside of tight bends the strip folds over itself: double-sided so nothing is culled, and LessDepth so
- * the overlapping layer doesn't darken shadows twice. One mesh per stretch of Road: two meshes overlapping
- * at the same height fight over depth and stripe the shadows.
+ * inside of tight bends the strip folds over itself: double-sided so nothing is culled, and the stencil
+ * lets only the first layer draw each pixel, so overlaps never darken shadows twice (a depth test can't:
+ * folded layers at the same height don't give identical depths, and the overlap showed as a lattice
+ * along the triangle edges). The renderer and the post chain's target are created with a stencil buffer.
+ * One mesh per stretch of Road: two meshes overlapping at the same height fight over depth and stripe
+ * the shadows.
  */
 export function buildGroundShadow(track: Track): Mesh {
   const pos: number[] = []
@@ -256,7 +372,15 @@ export function buildGroundShadow(track: Track): Mesh {
   const geo = new BufferGeometry()
   geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
   geo.computeVertexNormals()
-  const mat = new ShadowMaterial({ color: '#2b2840', opacity: 0.35, side: DoubleSide, depthFunc: LessDepth })
+  const mat = new ShadowMaterial({
+    color: '#2b2840',
+    opacity: 0.35,
+    side: DoubleSide,
+    stencilWrite: true,
+    stencilRef: 1,
+    stencilFunc: NotEqualStencilFunc,
+    stencilZPass: ReplaceStencilOp,
+  })
   const mesh = new Mesh(geo, mat)
   mesh.receiveShadow = true
   mesh.renderOrder = -1
@@ -327,14 +451,11 @@ function buildJunction(j: Junction, half: number, road: GeoBuilder, lines: GeoBu
     }
   }
 
-  // Ring road, its outer edge line and slab side (open where the arms join).
+  // Ring road and its outer edge line (open where the arms join).
   annulus(road, j.rIn - 0.01, j.rOut + 0.01, yRoad, col, false)
   annulus(lines, j.rOut, j.rOut + EDGE_W, yLine, WHITE, true)
-  wall(road, j.rOut + EDGE_W, yLine, e - SLAB, col, true)
-  // Dashed line round the middle of the ring (3 m on, 3 m off).
-  const dashes = Math.round((Math.PI * 2 * j.ring) / 6) * 2
-  const dashSeg = SEG
-  annulus(lines, j.ring - DASH_W / 4, j.ring + DASH_W / 4, e + 0.035, WHITE, false, (k) => Math.floor((k / dashSeg) * dashes) % 2 === 0)
+  // A solid line round the middle of the ring (it's all corner).
+  annulus(lines, j.ring - DASH_W / 2, j.ring + DASH_W / 2, e + 0.035, WHITE, false)
   // Island: inner edge line, white kerb, raised grass top.
   const rIsl = j.rIn - EDGE_W
   annulus(lines, rIsl, j.rIn, yLine, WHITE, false)
@@ -346,7 +467,7 @@ function buildJunction(j: Junction, half: number, road: GeoBuilder, lines: GeoBu
   }
   wall(lines, rIsl, yIsl, yLine, WHITE, false)
 
-  // Arms: road out to the piece edge, with edge lines, a centre dash and slab sides. Unused arms are capped.
+  // Arms: road out to the piece edge, with edge lines and a centre dash. Unused arms end in a white line.
   const used = [j.exit === 'S', true, j.exit === 'R', j.exit === 'L']
   const outer = half + EDGE_W
   const lineStart = Math.sqrt(Math.max(0, j.rOut * j.rOut - half * half))
@@ -359,15 +480,13 @@ function buildJunction(j: Junction, half: number, road: GeoBuilder, lines: GeoBu
     const a0 = j.rOut - 3
     const a1 = j.reach
     quad(road, P(a0, -half, yRoad), P(a0, half, yRoad), P(a1, half, yRoad), P(a1, -half, yRoad), col, 0, 1, 0)
-    for (const sd of [1, -1]) {
+    for (const sd of [1, -1])
       quad(lines, P(lineStart, sd * half, yLine), P(lineStart, sd * outer, yLine), P(a1, sd * outer, yLine), P(a1, sd * half, yLine), WHITE, 0, 1, 0)
-      quad(road, P(lineStart, sd * outer, yLine), P(a1, sd * outer, yLine), P(a1, sd * outer, e - SLAB), P(lineStart, sd * outer, e - SLAB), col, sd * px, 0, sd * pz)
-    }
-    for (let d = lineStart; d < a1; d += 6) {
-      const d1 = Math.min(a1, d + 3)
+    for (let d = lineStart; d < a1; d += DASH_PERIOD) {
+      const d1 = Math.min(a1, d + DASH_ON)
       quad(lines, P(d, -DASH_W / 2, e + 0.035), P(d, DASH_W / 2, e + 0.035), P(d1, DASH_W / 2, e + 0.035), P(d1, -DASH_W / 2, e + 0.035), WHITE, 0, 1, 0)
     }
-    if (!used[k]) quad(road, P(a1, -outer, yLine), P(a1, outer, yLine), P(a1, outer, e - SLAB), P(a1, -outer, e - SLAB), col, ax, 0, az)
+    if (!used[k]) quad(lines, P(a1 - EDGE_W, -outer, yLine), P(a1 - EDGE_W, outer, yLine), P(a1, outer, yLine), P(a1, -outer, yLine), WHITE, 0, 1, 0)
   }
 }
 

@@ -71,7 +71,7 @@ Sand	low, draggy	~75%	bogs you down when you lift, forgiving to slide (sandRotat
 Ice	lowest	near full	long slides, frozen-lake Stages (paused)
 
 Off-road (not a Surface): the endless pure-white landscape beside the Road. Drivable, but more than one car's width from the Road it slows you right down (offroadMargin, offroadSpeed). The sim still calls this ground "grass" (wGrass, grassGrip). Grass is never a racing Surface; Stages saved with a grass Road load it as dirt (roadSurface() in track.ts).
-Mixed sections blend between surfaces per wheel, so two wheels on grass pulls the car sideways. Grip is sampled per wheel from the track data.
+Surfaces are drawn as a world-space Voronoi mosaic (src/render/roadSurface.ts): a change of Surface is a ragged edge of ~1.6 m cells, and dirt has slightly darker and lighter patches. Mixed sections blend between surfaces per wheel, so two wheels on grass pulls the car sideways. Grip is sampled per wheel from the track data.
 Dust (src/render/dust.ts): the driven tyres (all four on the coupe, rears on the hatch; tuning driveFront) kick up low-poly puffs on any loose ground (dirt, sand, Off-road). Amount from the sim's per-wheel dust (rolling speed, throttle/wheelspin, slides); brown on dirt, pale on sand, greener on grass. Puffs shrink away instead of fading (opaque, one instanced draw call). Tuning: dustAmount.
 
 Level changes
@@ -121,7 +121,7 @@ Title screen -> mode -> 3-2-1 countdown -> run -> finish screen (Time Trial: Tim
 During the run: Time at the top, Conditions under it, split Time vs best at each checkpoint (green/red), small speed readout.
 Typography and UI style should feel 80s rally: bold condensed type, chunky shapes, a limited palette pulled from the reference images.
 Audio (simple, can be v1.1)
-Synthesised engine note with Web Audio (pitch follows RPM/speed), tyre skid noise whose volume follows slip, surface sounds for dirt, sand and Off-road. Audio must start on the first user tap (mobile autoplay rules).
+Synthesised engine note with Web Audio (pitch follows RPM/speed), tyre skid noise whose volume follows slip, surface sounds for dirt, sand and Off-road. Audio must start on the first user tap (mobile autoplay rules). Built: src/audio/sound.ts, all synthesised, no sample files. Engine RPM from the hidden gearbox (upshifts drop the note, slides and air let it flare, pops on lift-off, limiter), tarmac squeal from skidF/skidR, dirt crunch / sand hiss / Off-road rumble from the per-wheel ground, wind, rain, impact and landing thumps, countdown beeps, split and finish chimes. SOUND ON/OFF on the menu (settings.sound, also in ?debug).
 How to work
 Milestone 1 - feel first. Grey-box flat test track (one big loop with a few corners, one tarmac section, one dirt section, one ramp), the car as coloured boxes, orthographic camera, touch + keyboard controls, the tuning panel. Stop here and tell me so I can drive it on my phone and tune the handling before any art. Run it with vite --host so I can open it on my phone on the same Wi-Fi.
 Milestone 2 - look. Procedural car matching car.png, body roll/pitch, track mesh generator from JSON, island terrain and scenery matching map.jpg, shadows, particles.

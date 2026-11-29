@@ -11,6 +11,7 @@ import { ChampionshipSession, PLAYER_ID, type ChampionshipDef, type RoundRun } f
 import type { FailureKind } from './sim/damage'
 import { ChampionshipUi } from './ui/championshipUi'
 import { Editor } from './editor/editor'
+import { Sound } from './audio/sound'
 import { haptic } from './input/haptics'
 import { Input } from './input/input'
 import { CameraRig, SCREEN_UP } from './render/cameraRig'
@@ -109,6 +110,7 @@ function setWeather(w: Weather, time: TimeOfDay = 'day'): void {
   ghost.setLightLevel(weatherView.lightLevel)
   if (track) track.weatherGrip = weatherGrip(w)
   if (run) run.conditions = { weather: w, timeOfDay: time }
+  sound.setRain(w === 'rain' ? 1 : 0)
   conditionsLabel = conditionsLabelOf(w, time)
   hud.setWeather(conditionsLabel)
 }
@@ -127,12 +129,14 @@ const session = new ChampionshipSession({
 // Time Trial offers only the cars you own (a ?car= link may still pick any, for testing).
 if (!params.get('car') && !session.owns(selection.car)) selection.car = STARTING_CAR
 
+const sound = new Sound()
 const input = new Input(app)
 const hud = new Hud(app, () => input.requestRestart(), () => back(), debug)
 if (debug)
   createDebugPanel(app, () => lighting.apply(), () => {
     rig.shakeEnabled = settings.cameraShake
     input.touch?.refreshMode()
+    sound.setEnabled(settings.sound)
   })
 
 const prev = new CarState()
@@ -270,6 +274,7 @@ const menu = new Menu(app, {
   championship: () => openChampionship(),
   freeRoam: () => startRoam(),
   owns: (carId) => session.owns(carId),
+  sound: (on) => sound.setEnabled(on),
 })
 
 // ── Championship: screens, the Round being driven, Competitors' cars and Marshals ──
@@ -410,6 +415,10 @@ function syncRoam(): void {
     let firstSurface = chunk.points[0].surface
     if (prevChunk) for (let i = 0; i <= sliceStart; i++) firstSurface = prevChunk.points[i].surface ?? firstSurface
     const ctxPoints = [...before, ...chunk.points, ...after].map((p, i) => (i === 0 && firstSurface ? { ...p, surface: firstSurface } : p))
+    // The next chunk's Surface starts at its first point, which is this chunk's last (the context after it
+    // skips that shared point): without this, a change right at the boundary is drawn faded on one side only.
+    const last = before.length + chunk.points.length - 1
+    if (next.points[0].surface) ctxPoints[last] = { ...ctxPoints[last], surface: next.points[0].surface }
     const ctxTrack = new Track({ ...chunk.data, points: ctxPoints, autoScenery: false })
     let lead = 0
     for (let i = 1; i <= before.length; i++) lead += Math.hypot(ctxPoints[i].x - ctxPoints[i - 1].x, ctxPoints[i].z - ctxPoints[i - 1].z)
@@ -503,6 +512,7 @@ function roamLook(): void {
     weatherView.setBlend(c.weights, c.night, roamFresh)
     roamFresh = false
     carView.setLightLevel(weatherView.lightLevel, weatherView.beams, weatherView.night)
+    sound.setRain(c.weights.rain)
   }
   const base = conditionsLabelOf(c.dominant, c.night > 0.5 ? 'night' : 'day')
   const label = c.phase === 'dusk' ? `DUSK · ${base}` : c.phase === 'dawn' ? `DAWN · ${base}` : base
@@ -738,6 +748,8 @@ document.addEventListener('contextmenu', (e) => e.preventDefault())
 let acc = 0
 let last = performance.now()
 let grassBefore = false
+/** Countdown beat last beeped (-1 = none yet). */
+let lastBeat = -1
 
 function frame(now: number): void {
   requestAnimationFrame(frame)
@@ -785,17 +797,28 @@ function frame(now: number): void {
       if (curr.landImpact > 2) {
         rig.addShake(Math.min(0.8, curr.landImpact / 14))
         haptic(Math.min(40, 10 + curr.landImpact * 3))
+        sound.impact(curr.landImpact, true)
       }
       curr.landImpact = 0
     }
     // Hits: haptic only (the body knock in the sim shows the impact; no camera shake).
     if (curr.hitImpact > 0) {
-      if (curr.hitImpact > 2) haptic(Math.min(60, 15 + curr.hitImpact * 3))
+      if (curr.hitImpact > 2) {
+        haptic(Math.min(60, 15 + curr.hitImpact * 3))
+        sound.impact(curr.hitImpact)
+      }
       curr.hitImpact = 0
     }
     const onGrass = curr.wheelsOnGrass >= 2 && curr.speed > 5
     if (onGrass && !grassBefore) haptic(12)
     grassBefore = onGrass
+
+    sound.update(dt, curr, c)
+    const beat = mode === 'round' ? round!.beat : mode === 'race' ? run.beat : -1
+    if (beat !== lastBeat) {
+      if (beat >= 0) sound.beep(beat)
+      lastBeat = beat
+    }
 
     const alpha = acc / SIM_DT
     carView.update(prev, curr, alpha)
@@ -838,11 +861,13 @@ function frame(now: number): void {
       hud.setCountdown(r.phase === 'countdown', r.beat, r.sinceGo)
       while (roundSplits < me.splits.length) {
         hud.showSplit(roundSplits, { time: me.splits[roundSplits], delta: null }, r.playerPlaceAt(roundSplits))
+        sound.split(null)
         roundSplits++
       }
       if (!sheetShown && (r.phase === 'after' || r.phase === 'done')) {
         sheetShown = true
         if (me.state === 'crashed') haptic(80)
+        else if (me.state === 'finished') sound.finish()
         champUi.showSheet(r)
       }
       if (sheetShown) champUi.updateSheet(r, dt)
@@ -850,12 +875,18 @@ function frame(now: number): void {
       hud.setTime(run.time)
       hud.setFade(run.fade)
       hud.setCountdown(run.phase === 'countdown', run.beat, run.sinceGo)
-      while (shownSplits < run.splits.length) hud.showSplit(shownSplits, run.splits[shownSplits++])
+      while (shownSplits < run.splits.length) {
+        const sp = run.splits[shownSplits]
+        hud.showSplit(shownSplits++, sp)
+        sound.split(sp.delta === null ? null : sp.delta < 0)
+      }
       if (!endShown && (run.phase === 'finished' || run.phase === 'crashed')) {
         endShown = true
         const backLabel = testingFrom ? 'EDIT' : 'MENU'
-        if (run.phase === 'finished') hud.showFinish(run.result!, conditionsLabel, backLabel)
-        else {
+        if (run.phase === 'finished') {
+          hud.showFinish(run.result!, conditionsLabel, backLabel)
+          sound.finish()
+        } else {
           hud.showCrashed(run.distance, run.length, backLabel)
           haptic(80)
         }
@@ -871,12 +902,14 @@ function frame(now: number): void {
     lighting.update(carView.pos.x, carView.pos.y, carView.pos.z, SCREEN_UP.x, SCREEN_UP.z)
   } else if (mode === 'editor') {
     acc = 0
+    sound.silence()
     hud.setFade(0)
     editor.update()
     lighting.update(editor.focus.x, editor.focus.y, editor.focus.z, SCREEN_UP.x, SCREEN_UP.z)
   } else {
     // Menu: the car waits on the start line.
     acc = 0
+    sound.silence()
     hud.setFade(0)
     rig.update(dt, carView.pos.x, carView.pos.y, carView.pos.z, 0, 0)
     lighting.update(carView.pos.x, carView.pos.y, carView.pos.z, SCREEN_UP.x, SCREEN_UP.z)

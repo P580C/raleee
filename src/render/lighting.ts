@@ -178,7 +178,7 @@ export class Lighting {
     // Post chain, used only when AO, DoF or bloom is on.
     const size = renderer.getSize(new Vector2())
     const pr = renderer.getPixelRatio()
-    this.composer = new EffectComposer(renderer, new WebGLRenderTarget(size.x * pr, size.y * pr, { type: HalfFloatType, samples: 4 }))
+    this.composer = new EffectComposer(renderer, new WebGLRenderTarget(size.x * pr, size.y * pr, { type: HalfFloatType, samples: 4, stencilBuffer: true }))
     this.composer.addPass(new RenderPass(scene, camera))
     this.gtao = new GTAOPass(scene, camera, size.x, size.y)
     this.composer.addPass(this.gtao)

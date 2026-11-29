@@ -7,6 +7,8 @@ export interface Settings {
   dragRange: number
   cameraShake: boolean
   haptics: boolean
+  /** Engine, tyres, impacts and beeps. */
+  sound: boolean
 }
 
 const KEY = 'raleee.settings'
@@ -16,6 +18,7 @@ export const settings: Settings = {
   dragRange: 70,
   cameraShake: true,
   haptics: true,
+  sound: true,
 }
 
 export function loadSettings(): void {

@@ -7,6 +7,7 @@ import { CARS, type CarDef } from '../cars'
 import { listTracks, trackDataOf, isPieceTrack, type TrackEntry } from '../tracks/registry'
 import { Track, type TrackData } from '../sim/track'
 import { formatTime } from './hud'
+import { saveSettings, settings } from './settings'
 
 export interface MenuActions {
   selectTrack(id: string): void
@@ -22,6 +23,8 @@ export interface MenuActions {
   freeRoam(): void
   /** Whether you own a car (Time Trial offers only the cars you own). */
   owns(carId: string): boolean
+  /** The sound setting changed. */
+  sound(on: boolean): void
 }
 
 const ISO = Math.SQRT1_2
@@ -129,7 +132,8 @@ export class Menu {
           <button class="menu-edit">EDIT</button>
           <button class="menu-race">RACE</button>
         </div>
-      </div>`
+      </div>
+      <button class="menu-sound" aria-label="Sound"></button>`
     parent.appendChild(el)
     this.el = el
     this.tracksEl = el.querySelector('.menu-tracks')!
@@ -138,6 +142,18 @@ export class Menu {
     el.querySelector('.menu-race')!.addEventListener('click', () => act.race())
     el.querySelector('.mode-champ')!.addEventListener('click', () => act.championship())
     el.querySelector('.mode-roam')!.addEventListener('click', () => act.freeRoam())
+    const soundBtn = el.querySelector<HTMLButtonElement>('.menu-sound')!
+    const showSound = () => {
+      soundBtn.textContent = settings.sound ? 'SOUND ON' : 'SOUND OFF'
+      soundBtn.classList.toggle('off', !settings.sound)
+    }
+    showSound()
+    soundBtn.addEventListener('click', () => {
+      settings.sound = !settings.sound
+      saveSettings()
+      showSound()
+      act.sound(settings.sound)
+    })
     this.editBtn.addEventListener('click', () => {
       const t = listTracks().find((x) => x.id === this.trackId)
       act.edit(t && isPieceTrack(t.source) ? t.id : null)

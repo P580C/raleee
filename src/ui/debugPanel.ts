@@ -240,6 +240,11 @@ export function createDebugPanel(parent: HTMLElement, onLookChanged: () => void,
     settings.haptics = v
     saveSettings()
   })
+  checkbox(sGroup, 'Sound', settings.sound, (v) => {
+    settings.sound = v
+    saveSettings()
+    onSettingsChanged()
+  })
   {
     const row = document.createElement('label')
     row.className = 'dbg-row'
