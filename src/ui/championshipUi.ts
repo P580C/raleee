@@ -42,6 +42,9 @@ const FAIL_TAG: Record<FailureKind, string> = {
 export class ChampionshipUi {
   private readonly el: HTMLDivElement
   private sheetAcc = 0
+  /** What the time sheet shows now, so a refresh only touches what changed. */
+  private sheetRows = ''
+  private sheetActions = ''
 
   constructor(
     parent: HTMLElement,
@@ -186,11 +189,18 @@ export class ChampionshipUi {
       })
       .join('')
     const done = run.phase === 'done'
-    this.show(
-      'sheet',
-      `<h2>TIME SHEET</h2><table class="sheet">${rows}</table>
-       <div class="champ-actions">${done ? '<button class="go" data-a="close">CONTINUE</button>' : '<button class="go" data-a="skip">SKIP</button>'}</div>`,
-    )
+    const actions = done ? '<button class="go" data-a="close">CONTINUE</button>' : '<button class="go" data-a="skip">SKIP</button>'
+    // Patch only what changed: replacing the button under a finger swallows the tap.
+    const table = this.el.querySelector<HTMLElement>('table.sheet')
+    const bar = this.el.querySelector<HTMLElement>('.champ-actions')
+    if (this.el.classList.contains('champ-sheet') && this.el.style.display !== 'none' && table && bar) {
+      if (rows !== this.sheetRows) table.innerHTML = rows
+      if (actions !== this.sheetActions) bar.innerHTML = actions
+    } else {
+      this.show('sheet', `<h2>TIME SHEET</h2><table class="sheet">${rows}</table><div class="champ-actions">${actions}</div>`)
+    }
+    this.sheetRows = rows
+    this.sheetActions = actions
   }
 
   /** Your place, points and prize, then the standings. */

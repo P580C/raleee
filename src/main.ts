@@ -1,5 +1,5 @@
 import './style.css'
-import type { Group, InstancedMesh } from 'three'
+import type { Group, InstancedMesh, Mesh } from 'three'
 import { applyCarTuning, carById, CARS, STARTING_CAR, type CarDef } from './cars'
 import championshipData from './championships.json'
 import { LocalDistanceStore, LocalProgressStore } from './progress'
@@ -26,7 +26,7 @@ import { stageFingerprint, TimeTrialRun } from './sim/timeTrial'
 import { rollTime, rollWeather, weatherGrip, type TimeOfDay, type Weather } from './sim/weather'
 import { Dust } from './render/dust'
 import { buildScenery, obstacleLines } from './render/scenery'
-import { buildTrackView, disposeGroup } from './render/trackView'
+import { buildGroundShadow, buildTrackView, disposeGroup } from './render/trackView'
 import { Track } from './sim/track'
 import { CarState, placeCar, SIM_DT, stepCar } from './sim/vehicle'
 import { findTrack, listTracks, trackDataOf } from './tracks/registry'
@@ -321,6 +321,10 @@ let free: FreeRoamSession | null = null
 const distanceStore = new LocalDistanceStore()
 /** Drawn chunks of Road (and their Scenery and its obstacles), by chunk id. */
 const roamChunks = new Map<number, { road: Group; scenery: Group | null; obstacles: Obstacle[] }>()
+/** One ground shadow catcher for the whole window of Road (per-chunk ones overlap and stripe). */
+let roamGround: Mesh | null = null
+/** Points of neighbouring chunks drawn either side of a chunk for context (~4 m apart). */
+const CHUNK_CONTEXT = 12
 let roamVersion = -1
 let roamShift = -1
 /** Last Conditions pushed to the look (quantised, so the lighting isn't redone every frame). */
@@ -388,10 +392,30 @@ function syncRoam(): void {
     }
     roamChunks.delete(id)
   }
-  for (const chunk of f.chunks) {
-    if (roamChunks.has(chunk.id)) continue
+  f.chunks.forEach((chunk, k) => {
+    if (roamChunks.has(chunk.id)) return
+    // Wait for the next chunk (it's far ahead) so this one's far end can blend into it.
+    const next = f.chunks[k + 1]
+    if (!next) return
+    const prevChunk = f.chunks[k - 1]
+    // Drawn with a few metres of its neighbours either side, but only its own stretch: Surface colours,
+    // the line's shape and the dashes then join up exactly at the boundaries.
+    const sliceStart = prevChunk ? Math.max(0, prevChunk.points.length - 1 - CHUNK_CONTEXT) : 0
+    const before = prevChunk ? prevChunk.points.slice(sliceStart, -1) : []
+    const after = next.points.slice(1, CHUNK_CONTEXT + 1)
+    // The Surface in effect where the context starts (every chunk marks its own first point).
+    let firstSurface = chunk.points[0].surface
+    if (prevChunk) for (let i = 0; i <= sliceStart; i++) firstSurface = prevChunk.points[i].surface ?? firstSurface
+    const ctxPoints = [...before, ...chunk.points, ...after].map((p, i) => (i === 0 && firstSurface ? { ...p, surface: firstSurface } : p))
+    const ctxTrack = new Track({ ...chunk.data, points: ctxPoints, autoScenery: false })
+    let lead = 0
+    for (let i = 1; i <= before.length; i++) lead += Math.hypot(ctxPoints[i].x - ctxPoints[i - 1].x, ctxPoints[i].z - ctxPoints[i - 1].z)
+    let from = 0
+    while (from < ctxTrack.n - 1 && ctxTrack.ps[from] < lead) from++
+    let to = from
+    while (to < ctxTrack.n - 1 && ctxTrack.ps[to] < lead + chunk.length) to++
+    const road = buildTrackView(ctxTrack, { chequers: false, ground: false, from: Math.max(0, from - 1), to, dashOffset: chunk.s0 - lead })
     const t = new Track(chunk.data)
-    const road = buildTrackView(t, { chequers: false })
     lighting.prepareObject(road)
     scene.add(road)
     const entry = { road, scenery: null as Group | null, obstacles: [] as Obstacle[] }
@@ -410,7 +434,15 @@ function syncRoam(): void {
         roamObstacles()
       })
       .catch((e) => console.warn('Scenery failed to load', e))
+  })
+  // The ground shadow catcher for the whole window, as one mesh.
+  if (roamGround) {
+    scene.remove(roamGround)
+    roamGround.geometry.dispose()
   }
+  roamGround = buildGroundShadow(f.track)
+  lighting.prepareObject(roamGround)
+  scene.add(roamGround)
   roamObstacles()
   weatherView.setTrack(f.track)
   roamLookKey = '' // re-apply the look (snow drifts follow the new Road)
@@ -422,6 +454,11 @@ function roamObstacles(): void {
 }
 
 function clearRoamChunks(): void {
+  if (roamGround) {
+    scene.remove(roamGround)
+    roamGround.geometry.dispose()
+    roamGround = null
+  }
   for (const v of roamChunks.values()) {
     scene.remove(v.road)
     disposeGroup(v.road)

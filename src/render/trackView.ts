@@ -48,8 +48,42 @@ class GeoBuilder {
   }
 }
 
-/** `chequers: false` leaves out the start and finish lines (Free Roam's streamed chunks of Road). */
-export function buildTrackView(track: Track, opts: { chequers?: boolean } = {}): Group {
+/** Half-width (samples, ~1 m each) of the visual Surface colour blend. */
+const VISUAL_BLEND = 10
+
+/** A box-smoothed copy of per-sample weights (wrapping on a closed Road). */
+function smoothWeights(w: Float32Array, closed: boolean, half: number): Float32Array {
+  const n = w.length
+  const out = new Float32Array(n)
+  for (let i = 0; i < n; i++) {
+    let sum = 0
+    let cnt = 0
+    for (let k = -half; k <= half; k++) {
+      let j = i + k
+      if (closed) j = (j + n) % n
+      else if (j < 0 || j >= n) continue
+      sum += w[j]
+      cnt++
+    }
+    out[i] = sum / cnt
+  }
+  return out
+}
+
+export interface TrackViewOptions {
+  /** false: leave out the start and finish lines (Free Roam's streamed chunks of Road). */
+  chequers?: boolean
+  /** false: leave out the ground shadow catcher (Free Roam draws one for its whole window). */
+  ground?: boolean
+  /** Draw only the segments from sample `from` up to (not including) `to`: a chunk of Road built with a
+   *  few metres of its neighbours either side, so Surface colours and the line's shape join up. */
+  from?: number
+  to?: number
+  /** Added to the distance along this Road when spacing the centre dashes (keeps them in step across chunks). */
+  dashOffset?: number
+}
+
+export function buildTrackView(track: Track, opts: TrackViewOptions = {}): Group {
   const group = new Group()
   const road = new GeoBuilder()
   const lines = new GeoBuilder()
@@ -83,7 +117,9 @@ export function buildTrackView(track: Track, opts: { chequers?: boolean } = {}):
     color: (i: number, out: Color) => Color,
     filter?: (i: number) => boolean,
   ) => {
-    for (let i = 0; i < segs; i++) {
+    const i0 = Math.max(0, opts.from ?? 0)
+    const i1 = Math.min(segs, opts.to ?? segs)
+    for (let i = i0; i < i1; i++) {
       if (filter && !filter(i)) continue
       const j = (i + 1) % n
       if (skipJunctions && (inJunction[i] || inJunction[j])) continue
@@ -105,9 +141,13 @@ export function buildTrackView(track: Track, opts: { chequers?: boolean } = {}):
   }
 
   const solid = (c: Color) => (_i: number, out: Color) => out.copy(c)
+  // Surface colours fade over about 2 x VISUAL_BLEND metres where the Surface changes (the physics blend is
+  // much shorter; this is only how it looks: dirt washing onto tarmac rather than a hard edge).
+  const visTarmac = smoothWeights(track.wt, track.closed, VISUAL_BLEND)
+  const visDirt = smoothWeights(track.wg, track.closed, VISUAL_BLEND)
   const roadColor = (i: number, out: Color) => {
-    const a = track.wt[i]
-    const b = track.wg[i]
+    const a = visTarmac[i]
+    const b = visDirt[i]
     return out.setRGB(C.tarmac.r * a + C.gravel.r * b, C.tarmac.g * a + C.gravel.g * b, C.tarmac.b * a + C.gravel.b * b)
   }
 
@@ -139,7 +179,7 @@ export function buildTrackView(track: Track, opts: { chequers?: boolean } = {}):
   geo = lines
   strip(half, 0.02, outer, 0.02, solid(WHITE))
   strip(-outer, 0.02, -half, 0.02, solid(WHITE))
-  strip(-DASH_W / 2, 0.035, DASH_W / 2, 0.035, solid(WHITE), (i) => track.wt[i] > 0.6 && Math.floor(track.ps[i] / 3) % 2 === 0)
+  strip(-DASH_W / 2, 0.035, DASH_W / 2, 0.035, solid(WHITE), (i) => track.wt[i] > 0.6 && Math.floor((track.ps[i] + (opts.dashOffset ?? 0)) / 3) % 2 === 0)
 
   // Chequered start and finish lines across the road.
   const chequer = (at: number) => {
@@ -175,21 +215,44 @@ export function buildTrackView(track: Track, opts: { chequers?: boolean } = {}):
   lineMesh.receiveShadow = true
   group.add(roadMesh, lineMesh)
 
-  // Ground: the drivable island (track.island either side) at road height that shows only shadows, so the floor keeps its
-  // exact colour everywhere else. It is opaque to depth, so the road sits on it. On the inside of tight
-  // bends the strip folds over itself: double-sided so nothing is culled, and LessDepth so the overlapping
-  // layer doesn't darken shadows twice.
-  const ground = new GeoBuilder()
-  geo = ground
-  skipJunctions = false
-  strip(-track.island, -0.01, track.island, -0.01, solid(WHITE))
-  const groundMat = new ShadowMaterial({ color: '#2b2840', opacity: 0.35, side: DoubleSide, depthFunc: LessDepth })
-  const groundMesh = new Mesh(ground.build(), groundMat)
-  groundMesh.receiveShadow = true
-  groundMesh.renderOrder = -1
-  group.add(groundMesh)
-
+  if (opts.ground !== false) group.add(buildGroundShadow(track))
   return group
+}
+
+/**
+ * Ground: the drivable island (track.island either side) at road height that shows only shadows, so the
+ * floor keeps its exact colour everywhere else. It is opaque to depth, so the road sits on it. On the
+ * inside of tight bends the strip folds over itself: double-sided so nothing is culled, and LessDepth so
+ * the overlapping layer doesn't darken shadows twice. One mesh per stretch of Road: two meshes overlapping
+ * at the same height fight over depth and stripe the shadows.
+ */
+export function buildGroundShadow(track: Track): Mesh {
+  const pos: number[] = []
+  const n = track.n
+  const segs = track.closed ? n : n - 1
+  const w = track.island
+  for (let i = 0; i < segs; i++) {
+    const j = (i + 1) % n
+    const ax = track.px[i] + track.tz[i] * w
+    const az = track.pz[i] - track.tx[i] * w
+    const bx = track.px[i] - track.tz[i] * w
+    const bz = track.pz[i] + track.tx[i] * w
+    const cx = track.px[j] + track.tz[j] * w
+    const cz = track.pz[j] - track.tx[j] * w
+    const dx = track.px[j] - track.tz[j] * w
+    const dz = track.pz[j] + track.tx[j] * w
+    const ei = track.pe[i] - 0.01
+    const ej = track.pe[j] - 0.01
+    pos.push(ax, ei, az, bx, ei, bz, cx, ej, cz, bx, ei, bz, dx, ej, dz, cx, ej, cz)
+  }
+  const geo = new BufferGeometry()
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
+  geo.computeVertexNormals()
+  const mat = new ShadowMaterial({ color: '#2b2840', opacity: 0.35, side: DoubleSide, depthFunc: LessDepth })
+  const mesh = new Mesh(geo, mat)
+  mesh.receiveShadow = true
+  mesh.renderOrder = -1
+  return mesh
 }
 
 const ISLAND = new Color('#86b85a')
