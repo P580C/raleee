@@ -151,7 +151,7 @@ let ghost: GhostView
 function setCar(def: CarDef): void {
   carDef = def
   applyCarTuning(def)
-  sound.setEngine(def.engine ?? 'rally')
+  sound.setEngine(def.engine ?? 'rally', def.idleTick)
   if (carView) {
     scene.remove(carView.root, ghost.view.root)
     carView.dispose()

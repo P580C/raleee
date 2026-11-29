@@ -19,6 +19,8 @@ export interface CarDef {
   swatch: [string, string, string]
   /** Engine sound (audio/sound.ts ENGINES; default the revvy rally four). */
   engine?: 'rally' | 'v6' | 'midship' | 'aircooled'
+  /** A putting tick-over at idle that stops as soon as you accelerate. */
+  idleTick?: boolean
   /** The Class it races in (Championships are for one Class each). */
   carClass: string
   /** Price in the shop. */
@@ -44,6 +46,7 @@ export const CARS: CarDef[] = [
     blurb: '4WD rally weapon. Big grip, throttle pulls it round.',
     carClass: 'Group B',
     price: 30000,
+    idleTick: true,
     swatch: [CAR_COLORS.body, CAR_COLORS.yellow, CAR_COLORS.red],
     stats: { power: 5, grip: 5, drift: 3 },
     buildShell: buildCarShell,
@@ -63,6 +66,7 @@ export const CARS: CarDef[] = [
     carClass: 'Clubman',
     price: 0,
     engine: 'aircooled',
+    idleTick: true,
     swatch: [HATCH_COLORS.body, HATCH_COLORS.cream, HATCH_COLORS.black],
     stats: { power: 3, grip: 3, drift: 5 },
     buildShell: buildHatchShell,
@@ -83,6 +87,7 @@ export const CARS: CarDef[] = [
     carClass: 'Group B',
     price: 42000,
     engine: 'midship',
+    idleTick: true,
     swatch: [MIDSHIP_COLORS.body, MIDSHIP_COLORS.blue, MIDSHIP_COLORS.black],
     stats: { power: 5, grip: 4, drift: 4 },
     buildShell: buildMidshipShell,

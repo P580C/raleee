@@ -4,9 +4,11 @@
  *  - Engine: two detuned saws and a sub sine through a low-pass, pitched by RPM. RPM comes from the
  *    hidden 5-speed gearbox (GEAR_TOPS), so upshifts drop the note; wheelspin, air and slides let it
  *    flare towards the throttle. A short cut on each upshift and the odd pop on lift-off. The air-cooled
- *    engine (the BW Holf) revs low, sits behind a darker filter and is chopped into putts once per
- *    revolution, with no pops or blow-off.
- *  - Tyres: band-passed noise squeal from the skid strength on tarmac; a gravel crunch on dirt, a soft
+ *    engine (the BW Holf) revs low and sits behind a darker filter, with no pops or blow-off.
+ *  - Tick-over: on cars that have it (CarDef.idleTick), the idling note is chopped into a putt once per
+ *    revolution; it fades out the moment you touch the throttle or the revs rise.
+ *  - Tyres: band-passed noise squeal from the skid strength on tarmac; a gritty crunch on dirt (a loop of
+ *    tiny stone clicks, played faster as you roll faster), a soft
  *    hiss on sand and a low rumble Off-road, from the per-wheel ground under the car.
  *  - Wind with speed; rain on the roof as sparse grains of uneven strength over a faint bed, swelling and
  *    easing on two slow, out-of-step LFOs; impacts and landings, countdown beeps, the finish.
@@ -34,8 +36,6 @@ interface EngineSound {
   /** How fast the revs climb and fall (1/s). */
   rise: number
   fall: number
-  /** Once-per-revolution putt depth (0 = none). */
-  putt: number
   filterBase: number
   filterRev: number
   filterLoad: number
@@ -46,14 +46,18 @@ interface EngineSound {
 
 const ENGINES: Record<EngineKind, EngineSound> = {
   // Revvy rally four (the coupe and the Mini).
-  rally: { idle: 950, redline: 7400, pitch: 1, harm: 1.5, rise: 9, fall: 5, putt: 0, filterBase: 260, filterRev: 1500, filterLoad: 1400, gain: 1, bang: 1 },
+  rally: { idle: 950, redline: 7400, pitch: 1, harm: 1.5, rise: 9, fall: 5, filterBase: 260, filterRev: 1500, filterLoad: 1400, gain: 1, bang: 1 },
   // Lower, lazier V6 (the Camper Van): 20% lower, revs out sooner, a deeper growl under the note.
-  v6: { idle: 850, redline: 6000, pitch: 0.8, harm: 0.75, rise: 7, fall: 4, putt: 0, filterBase: 230, filterRev: 1200, filterLoad: 1200, gain: 1.05, bang: 1 },
+  v6: { idle: 850, redline: 6000, pitch: 0.8, harm: 0.75, rise: 7, fall: 4, filterBase: 230, filterRev: 1200, filterLoad: 1200, gain: 1.05, bang: 1 },
   // Mid-engined Group B: the rally note, revving much quicker, with big bangs.
-  midship: { idle: 1000, redline: 7800, pitch: 1, harm: 1.5, rise: 16, fall: 9, putt: 0, filterBase: 280, filterRev: 1600, filterLoad: 1500, gain: 1, bang: 1.8 },
-  // Lazy air-cooled flat four (the BW Holf): low revs, muffled, every revolution a soft putt.
-  aircooled: { idle: 800, redline: 4400, pitch: 1, harm: 1.5, rise: 9, fall: 5, putt: 0.42, filterBase: 170, filterRev: 520, filterLoad: 420, gain: 1.15, bang: 0 },
+  midship: { idle: 1000, redline: 7800, pitch: 1, harm: 1.5, rise: 16, fall: 9, filterBase: 280, filterRev: 1600, filterLoad: 1500, gain: 1, bang: 1.8 },
+  // Lazy air-cooled flat four (the BW Holf): low revs, muffled.
+  aircooled: { idle: 800, redline: 4400, pitch: 1, harm: 1.5, rise: 9, fall: 5, filterBase: 170, filterRev: 520, filterLoad: 420, gain: 1.15, bang: 0 },
 }
+/** Gravel make-up gain: the click loop measures 2.2x quieter (RMS, through its filters) than the old plain noise. */
+const GRAVEL_LEVEL = 2.2
+/** Depth of the tick-over putt at full idle. */
+const PUTT_DEPTH = 0.42
 /** Smoothing time constant for continuous sounds (s). */
 const TC = 0.04
 
@@ -68,16 +72,18 @@ export class Sound {
   private saw1!: OscillatorNode
   private saw2!: OscillatorNode
   private sub!: OscillatorNode
-  /** Putt: a once-per-revolution amplitude chop (depth 0 for the rally engine). */
+  /** Tick-over putt: a once-per-revolution amplitude chop, only at idle on cars that have it. */
   private puttLfo!: OscillatorNode
   private puttDepth!: GainNode
   private puttAmp!: GainNode
   private eng = ENGINES.rally
   private engKind: EngineKind = 'rally'
+  private idleTick = false
   // Ground and air (all from one looping noise source)
   private squealGain!: GainNode
   private squealFilter!: BiquadFilterNode
   private gravelGain!: GainNode
+  private gravelSrc!: AudioBufferSourceNode
   private sandGain!: GainNode
   private grassGain!: GainNode
   private windGain!: GainNode
@@ -174,7 +180,6 @@ export class Sound {
     this.puttLfo.connect(this.puttDepth).connect(this.puttAmp.gain)
     this.puttLfo.start()
     mix.connect(shaper).connect(this.engFilter).connect(this.puttAmp).connect(this.engGain).connect(this.master)
-    this.setEngine(this.engKind)
     this.saw1.start()
     this.saw2.start()
     this.sub.start()
@@ -195,11 +200,44 @@ export class Sound {
       return [g, f]
     }
     ;[this.squealGain, this.squealFilter] = voice('bandpass', 1100, 9)
-    ;[this.gravelGain] = voice('bandpass', 700, 0.8)
+    this.buildGravel(ctx)
     ;[this.sandGain] = voice('lowpass', 900, 0.5)
     ;[this.grassGain] = voice('lowpass', 220, 1)
     ;[this.windGain] = voice('lowpass', 500, 0.3)
     this.buildRain(ctx)
+  }
+
+  /** Gravel: a loop of dense, uneven stone clicks (1-3 ms grains, mostly small, the odd sharp one) over a
+   *  faint bed, band-passed bright and a little driven, so it crunches and grits rather than hisses. */
+  private buildGravel(ctx: AudioContext): void {
+    const sr = ctx.sampleRate
+    const len = sr * 3
+    const buf = ctx.createBuffer(1, len, sr)
+    const d = buf.getChannelData(0)
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * 0.05
+    const grains = 3 * 1400
+    for (let g = 0; g < grains; g++) {
+      const at = Math.floor(Math.random() * len)
+      const a = 0.12 + 0.88 * Math.random() ** 4
+      const glen = Math.floor(sr * (0.001 + Math.random() * 0.002))
+      for (let k = 0; k < glen; k++) d[(at + k) % len] += (Math.random() * 2 - 1) * a * Math.exp((-6 * k) / glen)
+    }
+    for (let i = 0; i < len; i++) d[i] = Math.tanh(d[i] * 1.6)
+    this.gravelSrc = ctx.createBufferSource()
+    this.gravelSrc.buffer = buf
+    this.gravelSrc.loop = true
+    const bp = ctx.createBiquadFilter()
+    bp.type = 'bandpass'
+    bp.frequency.value = 1500
+    bp.Q.value = 0.6
+    const low = ctx.createBiquadFilter()
+    low.type = 'lowshelf'
+    low.frequency.value = 400
+    low.gain.value = 6
+    this.gravelGain = ctx.createGain()
+    this.gravelGain.gain.value = 0
+    this.gravelSrc.connect(bp).connect(low).connect(this.gravelGain).connect(this.master)
+    this.gravelSrc.start()
   }
 
   /** Rain: a loop of sparse grains (a few ms of noise each, mostly quiet, the odd louder one) over a faint
@@ -250,14 +288,10 @@ export class Sound {
   }
 
   /** The engine for the car being driven. */
-  setEngine(kind: EngineKind): void {
+  setEngine(kind: EngineKind, idleTick = false): void {
     this.engKind = kind
     this.eng = ENGINES[kind]
-    if (!this.ctx) return
-    const d = this.eng.putt
-    // gain = (1 - d) - d * saw: peaks at 1 on each putt, falls to 1 - 2d before the next.
-    this.puttAmp.gain.value = 1 - d
-    this.puttDepth.gain.value = -d
+    this.idleTick = idleTick
   }
 
   /** How hard it's raining, 0..1 (the roof patter). */
@@ -317,6 +351,12 @@ export class Sound {
     this.saw2.frequency.setTargetAtTime(fire * E.harm, t, TC)
     this.sub.frequency.setTargetAtTime(fire * 0.5, t, TC)
     this.puttLfo.frequency.setTargetAtTime(this.rpm / 60, t, TC)
+    // Tick-over: full at idle off the throttle, gone as soon as you accelerate or the revs climb.
+    const idling = this.idleTick ? (1 - Math.min(1, c.throttle * 4)) * (1 - Math.min(1, ((this.rpm - IDLE_RPM) / (REDLINE - IDLE_RPM)) * 6)) : 0
+    const d = PUTT_DEPTH * Math.max(0, idling)
+    // gain = (1 - d) - d * saw: peaks at 1 on each putt, falls to 1 - 2d before the next.
+    this.puttAmp.gain.setTargetAtTime(1 - d, t, 0.03)
+    this.puttDepth.gain.setTargetAtTime(-d, t, 0.03)
     const r = (this.rpm - IDLE_RPM) / (REDLINE - IDLE_RPM)
     this.engFilter.frequency.setTargetAtTime(E.filterBase + r * E.filterRev + load * E.filterLoad, t, TC)
     this.engGain.gain.setTargetAtTime((0.13 + load * 0.12 + r * 0.06) * limiter * E.gain, t, TC)
@@ -346,7 +386,9 @@ export class Sound {
 
     this.squealGain.gain.setTargetAtTime(on * tarmac * slide * slide * 0.22, t, TC)
     this.squealFilter.frequency.setTargetAtTime(900 + slide * 500 + Math.min(speed, 40) * 4, t, TC)
-    this.gravelGain.gain.setTargetAtTime(on * dirt * (roll * 0.12 + slide * 0.25), t, TC)
+    // 20% quieter than the old smooth crunch (0.12 / 0.25), but grittier; the clicks speed up with the roll.
+    this.gravelGain.gain.setTargetAtTime(on * dirt * (roll * 0.096 + slide * 0.2) * GRAVEL_LEVEL, t, TC)
+    this.gravelSrc.playbackRate.setTargetAtTime(0.75 + roll * 0.5 + slide * 0.2, t, 0.1)
     this.sandGain.gain.setTargetAtTime(on * sand * (roll * 0.1 + slide * 0.15), t, TC)
     this.grassGain.gain.setTargetAtTime(on * grass * roll * 0.5, t, TC)
     this.windGain.gain.setTargetAtTime(Math.min(1, speed / top) ** 2 * 0.1 + (s.grounded ? 0 : 0.04), t, 0.1)
