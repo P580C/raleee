@@ -1,12 +1,13 @@
 /**
  * Sound: everything is synthesised with Web Audio (no sample files).
  *
- *  - Engine: two detuned saws and a sub sine through a low-pass, pitched by RPM. RPM comes from the
- *    hidden 5-speed gearbox (GEAR_TOPS), so upshifts drop the note; wheelspin, air and slides let it
- *    flare towards the throttle. A short cut on each upshift and the odd pop on lift-off. The air-cooled
- *    engine (the BW Holf) revs low and sits behind a darker filter, with no pops or blow-off.
- *  - Tick-over: on cars that have it (CarDef.idleTick), the idling note is chopped into a putt once per
- *    revolution; it fades out the moment you touch the throttle or the revs rise.
+ *  - Engine: a physical simulation on the audio thread (engineVoice.ts), ported from Firing Order by Meenic
+ *    (https://github.com/Meenic/firing-order, MIT licence). This file gives it the RPM, from the hidden
+ *    5-speed gearbox (GEAR_TOPS), so upshifts drop the note; wheelspin, air and slides let it flare towards
+ *    the throttle. Pops, turbo flutter and the lumpy tick-over come out of the simulation.
+ *  - Simple engine, where the simulation can't run (see engineVoice.ts) or settings.engineSim is off: two
+ *    detuned saws and a sub sine through a low-pass, pitched by RPM, with synthesised pops and blow-off. On
+ *    cars that have it (CarDef.idleTick), the idling note is chopped into a putt once per revolution.
  *  - Tyres: band-passed noise squeal from the skid strength on tarmac; a gritty crunch on dirt (a loop of
  *    tiny stone clicks, played faster as you roll faster), a soft
  *    hiss on sand and a low rumble Off-road, from the per-wheel ground under the car.
@@ -20,10 +21,13 @@
 import { GEAR_TOPS, type CarState, type Controls } from '../sim/vehicle'
 import { tuning as T } from '../tuning'
 import { settings } from '../ui/settings'
+import { EngineVoice, type EngineDrive } from './engineVoice'
+import { ENGINE_SPECS, type EngineId } from './firingOrder/engines'
 
 /** Engine note relative to the true firing frequency (0.72 = 28% lower). */
 const PITCH = 0.72
 
+/** The simple engines. */
 export type EngineKind = 'rally' | 'v6' | 'midship' | 'aircooled'
 
 interface EngineSound {
@@ -58,6 +62,9 @@ const ENGINES: Record<EngineKind, EngineSound> = {
 const GRAVEL_LEVEL = 2.2
 /** Depth of the tick-over putt at full idle. */
 const PUTT_DEPTH = 0.42
+/** Level of the simulated engine, off and on the throttle (its own level control evens out the rest). */
+const SIM_LEVEL = 0.8
+const SIM_LOAD = 0.32
 /** Smoothing time constant for continuous sounds (s). */
 const TC = 0.04
 
@@ -79,6 +86,13 @@ export class Sound {
   private eng = ENGINES.rally
   private engKind: EngineKind = 'rally'
   private idleTick = false
+  /** The simulated engine, and which one. */
+  private voice: EngineVoice | null = null
+  private simGain!: GainNode
+  private simId: EngineId = 'rallyFive'
+  /** ?debug: hear this engine in every car. */
+  private simOverride: EngineId | null = null
+  private readonly drive: EngineDrive = { rpm: 0, gas: 0, gear: 1, road: 0, cut: false, limiter: false }
   // Ground and air (all from one looping noise source)
   private squealGain!: GainNode
   private squealFilter!: BiquadFilterNode
@@ -125,7 +139,8 @@ export class Sound {
     }
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
     if (!Ctx) return
-    const ctx = new Ctx()
+    // The engine simulation runs at 48 kHz; the browser converts for hardware that doesn't.
+    const ctx = new Ctx({ sampleRate: 48000 })
     this.ctx = ctx
     this.master = ctx.createGain()
     this.master.gain.value = 0.8
@@ -183,6 +198,12 @@ export class Sound {
     this.saw1.start()
     this.saw2.start()
     this.sub.start()
+
+    this.simGain = ctx.createGain()
+    this.simGain.gain.value = 0
+    this.simGain.connect(this.master)
+    this.voice = new EngineVoice(ctx, this.simGain)
+    this.voice.setEngine(this.simOverride ?? this.simId)
 
     // ── Noise voices ──
     const src = ctx.createBufferSource()
@@ -287,11 +308,19 @@ export class Sound {
     else if (this.ctx) void this.ctx.suspend()
   }
 
-  /** The engine for the car being driven. */
-  setEngine(kind: EngineKind, idleTick = false): void {
+  /** The engine for the car being driven: the simulated one, and the simple one that stands in for it. */
+  setEngine(sim: EngineId, kind: EngineKind, idleTick = false): void {
+    this.simId = sim
+    this.voice?.setEngine(this.simOverride ?? sim)
     this.engKind = kind
     this.eng = ENGINES[kind]
     this.idleTick = idleTick
+  }
+
+  /** ?debug: put any engine in the car (null = the car's own). */
+  overrideEngine(id: EngineId | null): void {
+    this.simOverride = id
+    this.voice?.setEngine(id ?? this.simId)
   }
 
   /** How hard it's raining, 0..1 (the roof patter). */
@@ -304,8 +333,9 @@ export class Sound {
     if (!this.ctx || !this.active) return
     this.active = false
     const t = this.ctx.currentTime
-    for (const g of [this.engGain, this.squealGain, this.gravelGain, this.sandGain, this.grassGain, this.windGain, this.rainGain])
+    for (const g of [this.engGain, this.simGain, this.squealGain, this.gravelGain, this.sandGain, this.grassGain, this.windGain, this.rainGain])
       g.gain.setTargetAtTime(0, t, 0.15)
+    this.voice?.stop(t + 1)
   }
 
   /** Per frame while driving: the car's state and the controls. */
@@ -321,10 +351,13 @@ export class Sound {
     const g = Math.max(1, Math.min(GEAR_TOPS.length, s.gear))
     if (g > this.gear && c.throttle > 0.3) this.shiftCut = 0.09
     // Downshifts at speed: the turbo dumps its boost and the exhaust crackles.
+    const sim = settings.engineSim && !!this.voice?.ready
     const E = this.eng
-    const IDLE_RPM = E.idle
-    const REDLINE = E.redline
-    const calm = E.bang <= 0
+    const S = ENGINE_SPECS[this.simOverride ?? this.simId]
+    const IDLE_RPM = sim ? S.idle : E.idle
+    const REDLINE = sim ? S.redline : E.redline
+    // The simulation makes its own pops and blow-off.
+    const calm = sim || E.bang <= 0
     if (!calm && g < this.gear && speed > 8 && t - this.lastDownshift > 0.5) {
       this.lastDownshift = t
       this.downshift(t, Math.min(1, speed / top + 0.3))
@@ -341,7 +374,8 @@ export class Sound {
     const rate = want > this.rpm ? E.rise : E.fall
     this.rpm += (want - this.rpm) * Math.min(1, rate * dt)
     // Limiter buzz at the redline.
-    const limiter = !calm && this.rpm > REDLINE * 0.97 && c.throttle > 0.5 ? (Math.sin(t * 90) > 0 ? 0.6 : 1) : 1
+    const limiting = (sim ? S.crackle > 0 : !calm) && this.rpm > REDLINE * 0.97 && c.throttle > 0.5
+    const limiter = limiting && Math.sin(t * 90) > 0 ? 0.6 : 1
 
     this.shiftCut = Math.max(0, this.shiftCut - dt)
     const load = this.shiftCut > 0 ? 0.1 : c.throttle
@@ -359,7 +393,20 @@ export class Sound {
     this.puttDepth.gain.setTargetAtTime(-d, t, 0.03)
     const r = (this.rpm - IDLE_RPM) / (REDLINE - IDLE_RPM)
     this.engFilter.frequency.setTargetAtTime(E.filterBase + r * E.filterRev + load * E.filterLoad, t, TC)
-    this.engGain.gain.setTargetAtTime((0.13 + load * 0.12 + r * 0.06) * limiter * E.gain, t, TC)
+    this.engGain.gain.setTargetAtTime(sim ? 0 : (0.13 + load * 0.12 + r * 0.06) * limiter * E.gain, t, TC)
+    if (sim) {
+      const d = this.drive
+      const cut = this.shiftCut > 0
+      d.rpm = this.rpm
+      // A close-ratio box changes up flat out on a spark cut; any other lifts.
+      d.cut = cut && S.quickShift
+      d.gas = cut && !S.quickShift ? 0 : c.throttle
+      d.gear = g
+      d.road = Math.min(1, speed / top)
+      d.limiter = limiting
+      this.voice!.update(d, t)
+    } else this.voice?.stop(t + 0.3)
+    this.simGain.gain.setTargetAtTime(sim ? SIM_LEVEL + load * SIM_LOAD : 0, t, TC)
 
     // A crackle of pops on lifting off at high revs: more the higher the revs.
     if (!calm && this.lastThrottle > 0.7 && c.throttle < 0.1 && r > 0.55 && Math.random() < 0.7)

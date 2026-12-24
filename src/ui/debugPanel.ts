@@ -1,6 +1,7 @@
 /** ?debug tuning panel: live sliders over tuning.ts values, persisted locally, with a copy button. */
 import { resetTuning, saveTuningOverrides, tuning, tuningDefaults, tuningDiff, type TuningKey } from '../tuning'
 import { look, lookDefaults, lookDiff, LOOK_CHOICES, LOOK_SLIDERS, LOOKS, resetLook, saveLookOverrides, type Look } from '../render/look'
+import { ENGINE_SPECS, type EngineId } from '../audio/firingOrder/engines'
 import { saveSettings, settings } from './settings'
 
 type Def = [key: TuningKey, min: number, max: number, step: number]
@@ -161,7 +162,7 @@ function fmt(v: number, step: number): string {
   return v.toFixed(d)
 }
 
-export function createDebugPanel(parent: HTMLElement, onLookChanged: () => void, onSettingsChanged: () => void): void {
+export function createDebugPanel(parent: HTMLElement, onLookChanged: () => void, onSettingsChanged: () => void, onEngine: (id: EngineId | null) => void): void {
   const toggle = document.createElement('button')
   toggle.className = 'dbg-toggle'
   toggle.textContent = 'TUNE'
@@ -245,6 +246,23 @@ export function createDebugPanel(parent: HTMLElement, onLookChanged: () => void,
     saveSettings()
     onSettingsChanged()
   })
+  checkbox(sGroup, 'Simulated engine sound', settings.engineSim, (v) => {
+    settings.engineSim = v
+    saveSettings()
+  })
+  {
+    // Hear any engine in the car you're driving (not saved).
+    const row = document.createElement('label')
+    row.className = 'dbg-row'
+    const name = document.createElement('span')
+    name.textContent = 'Engine'
+    const pick = document.createElement('select')
+    pick.add(new Option("The car's own", ''))
+    for (const [id, e] of Object.entries(ENGINE_SPECS)) pick.add(new Option(e.name, id))
+    pick.addEventListener('change', () => onEngine((pick.value || null) as EngineId | null))
+    row.append(name, pick)
+    sGroup.appendChild(row)
+  }
   {
     const row = document.createElement('label')
     row.className = 'dbg-row'

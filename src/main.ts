@@ -139,7 +139,7 @@ if (debug)
     rig.shakeEnabled = settings.cameraShake
     input.touch?.refreshMode()
     sound.setEnabled(settings.sound)
-  })
+  }, (id) => sound.overrideEngine(id))
 
 const prev = new CarState()
 const curr = new CarState()
@@ -151,7 +151,7 @@ let ghost: GhostView
 function setCar(def: CarDef): void {
   carDef = def
   applyCarTuning(def)
-  sound.setEngine(def.engine ?? 'rally', def.idleTick)
+  sound.setEngine(def.engineSim, def.engine ?? 'rally', def.idleTick)
   if (carView) {
     scene.remove(carView.root, ghost.view.root)
     carView.dispose()
