@@ -3,6 +3,7 @@
  * shared tuning (tuning.ts stays the base, so the ?debug sliders still work on whichever car is driving).
  */
 import type { Group } from 'three'
+import type { EngineId } from './audio/firingOrder/engines'
 import { buildHatchShell, HATCH_ARCH_RISE, HATCH_COLORS, HATCH_WHEEL } from './render/carHatch'
 import { buildCamperShell, CAMPER_ARCH_RISE, CAMPER_COLORS, CAMPER_WHEEL } from './render/carCamper'
 import { buildMidshipShell, MIDSHIP_ARCH_RISE, MIDSHIP_COLORS, MIDSHIP_WHEEL } from './render/carMidship'
@@ -17,9 +18,12 @@ export interface CarDef {
   blurb: string
   /** Menu card swatch: body, roof / band, trim. */
   swatch: [string, string, string]
-  /** Engine sound (audio/sound.ts ENGINES; default the revvy rally four). */
+  /** Engine sound, simulated (audio/firingOrder/engines.ts). */
+  engineSim: EngineId
+  /** The simple engine sound that stands in where the simulation can't run (audio/sound.ts ENGINES;
+   *  default the revvy rally four). */
   engine?: 'rally' | 'v6' | 'midship' | 'aircooled'
-  /** A putting tick-over at idle that stops as soon as you accelerate. */
+  /** Simple engine only: a putting tick-over at idle that stops as soon as you accelerate. */
   idleTick?: boolean
   /** The Class it races in (Championships are for one Class each). */
   carClass: string
@@ -46,6 +50,7 @@ export const CARS: CarDef[] = [
     blurb: '4WD rally weapon. Big grip, throttle pulls it round.',
     carClass: 'Group B',
     price: 30000,
+    engineSim: 'rallyFive',
     idleTick: true,
     swatch: [CAR_COLORS.body, CAR_COLORS.yellow, CAR_COLORS.red],
     stats: { power: 5, grip: 5, drift: 3 },
@@ -65,6 +70,7 @@ export const CARS: CarDef[] = [
     blurb: 'The original. Rear-drive, light and tail-happy.',
     carClass: 'Clubman',
     price: 0,
+    engineSim: 'flatFour',
     engine: 'aircooled',
     idleTick: true,
     swatch: [HATCH_COLORS.body, HATCH_COLORS.cream, HATCH_COLORS.black],
@@ -86,6 +92,7 @@ export const CARS: CarDef[] = [
     blurb: 'Mid-engined 4WD. Turns in sharp, rotates on a lift.',
     carClass: 'Group B',
     price: 42000,
+    engineSim: 'groupBFour',
     engine: 'midship',
     idleTick: true,
     swatch: [MIDSHIP_COLORS.body, MIDSHIP_COLORS.blue, MIDSHIP_COLORS.black],
@@ -107,6 +114,7 @@ export const CARS: CarDef[] = [
     blurb: 'Tiny 60s front-driver. Darts into corners, tucks in on a lift.',
     carClass: 'Clubman',
     price: 9000,
+    engineSim: 'hotHatch',
     swatch: [MINI_COLORS.body, MINI_COLORS.white, MINI_COLORS.black],
     stats: { power: 2, grip: 4, drift: 4 },
     buildShell: buildMiniShell,
@@ -130,6 +138,7 @@ export const CARS: CarDef[] = [
     blurb: 'Slow, comfy and in no hurry at all. Surf\'s up.',
     carClass: 'Camper',
     price: 2500,
+    engineSim: 'tdi',
     swatch: [CAMPER_COLORS.body, CAMPER_COLORS.cream, CAMPER_COLORS.board],
     engine: 'v6',
     stats: { power: 1, grip: 2, drift: 2 },

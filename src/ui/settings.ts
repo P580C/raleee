@@ -9,6 +9,8 @@ export interface Settings {
   haptics: boolean
   /** Engine, tyres, impacts and beeps. */
   sound: boolean
+  /** Simulated engine sound; off = the simple engine, which costs almost nothing. */
+  engineSim: boolean
 }
 
 const KEY = 'raleee.settings'
@@ -19,6 +21,7 @@ export const settings: Settings = {
   cameraShake: true,
   haptics: true,
   sound: true,
+  engineSim: true,
 }
 
 export function loadSettings(): void {

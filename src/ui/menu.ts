@@ -118,6 +118,7 @@ export class Menu {
           <button class="menu-edit">EDIT</button>
           <button class="menu-race">RACE</button>
         </div>
+        <p class="menu-credit">Engine sounds: <a href="https://github.com/Meenic/firing-order" target="_blank" rel="noopener">Firing Order</a> by Meenic (<a href="licences/firing-order.txt" target="_blank" rel="noopener">MIT licence</a>)</p>
       </div>
       <button class="menu-sound" aria-label="Sound"></button>`
     parent.appendChild(el)
