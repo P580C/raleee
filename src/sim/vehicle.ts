@@ -82,6 +82,8 @@ export class CarState {
   groundY = 0
   airTime = 0
   onIsland = true
+  /** How far the ground here lies below the nearest Road (m): in a valley the car can't climb out of. */
+  belowRoad = 0
 
   /** Smoothed steering input, -1..1. */
   steerInput = 0
@@ -168,6 +170,7 @@ export class CarState {
     this.groundY = o.groundY
     this.airTime = o.airTime
     this.onIsland = o.onIsland
+    this.belowRoad = o.belowRoad
     this.steerInput = o.steerInput
     this.pathRate = o.pathRate
     this.driftDir = o.driftDir
@@ -222,68 +225,80 @@ export class CarState {
  * centreline, and each contact applies an impulse at the contact point (restitution plus friction), so
  * glancing and off-centre hits spin it. Arcade rigid body: unit mass, yaw inertia = radius of gyration².
  */
-function collideObstacles(s: CarState, all: readonly Obstacle[]): void {
-  const obstacles = obstaclesNear(all, s.x, s.z)
-  if (!obstacles.length) return
+function collideObstacles(s: CarState, track: Track): void {
+  const obstacles = obstaclesNear(track.obstacles, s.x, s.z)
+  const ground = track.ground
+  if (!obstacles.length && !ground) return
   const fx = Math.sin(s.heading)
   const fz = Math.cos(s.heading)
-  const k2 = T.carGyration * T.carGyration
   for (let c = 0; c < 2; c++) {
     const off = c === 0 ? T.carCircleOffset : -T.carCircleOffset
     for (let i = 0; i < obstacles.length; i++) {
-      const o = obstacles[i]
-      if (s.y > o.top - 0.2) continue // airborne over it
-      const ccx = s.x + fx * off
-      const ccz = s.z + fz * off
-      if (!circleVsObstacle(ccx, ccz, T.carRadius, o)) continue
-      const nx = contact.nx
-      const nz = contact.nz
-      s.x += nx * contact.depth
-      s.z += nz * contact.depth
-      // Lever arm from the car's centre to the contact point; spin about +y is -yawRate.
-      const rx = contact.px - s.x
-      const rz = contact.pz - s.z
-      let wy = -s.yawRate
-      const vcx = s.vx + wy * rz
-      const vcz = s.vz - wy * rx
-      const vn = vcx * nx + vcz * nz
-      if (vn >= 0) continue
-      const rn = rz * nx - rx * nz
-      const jn = (-(1 + T.hitRestitution) * vn) / (1 + (rn * rn) / k2)
-      // Friction along the surface, capped by the normal impulse.
-      let tx = vcx - vn * nx
-      let tz = vcz - vn * nz
-      const vt = Math.hypot(tx, tz)
-      let jt = 0
-      if (vt > 1e-6) {
-        tx /= vt
-        tz /= vt
-        const rt = rz * tx - rx * tz
-        jt = -Math.min(vt / (1 + (rt * rt) / k2), T.hitFriction * jn)
-        s.vx += tx * jt
-        s.vz += tz * jt
-        wy += (rt * jt) / k2
-      }
-      s.vx += nx * jn
-      s.vz += nz * jn
-      wy += (rn * jn) / k2
-      s.yawRate = -wy
-      s.hitImpact = Math.max(s.hitImpact, -vn)
-      noteHit(s, -vn, nx, nz)
-      // Body knock: the hit's velocity change throws the body on its springs, like a sharp acceleration
-      // (same signs as roll/pitch from acceleration), plus a jolt upward. It then settles on the springs.
-      const dvx = nx * jn + tx * jt
-      const dvz = nz * jn + tz * jt
-      const dvF = dvx * fx + dvz * fz
-      const dvL = dvx * -fz + dvz * fx
-      const kickMax = T.knockMax
-      s.pitchVel += clamp(-dvF * T.knockPitch, -kickMax, kickMax)
-      s.rollVel += clamp(-dvL * T.knockRoll, -kickMax, kickMax)
-      s.heaveVel += Math.min(Math.hypot(dvx, dvz) * T.knockHeave, kickMax)
-      // A hard knock breaks a drift.
-      if (-vn > 4) s.driftAmt *= 0.4
+      if (s.y <= obstacles[i].top - 0.2) bounceOff(s, obstacles[i], fx, fz, off) // else airborne over it
+    }
+    // Rock sides of shaped ground: any cell standing higher than the car can climb.
+    if (ground) {
+      const n = ground.wallsNear(s.x + fx * off, s.z + fz * off, T.carRadius, s.y, walls)
+      for (let i = 0; i < n; i++) bounceOff(s, walls[i], fx, fz, off)
     }
   }
+}
+
+/** Rock walls by one of the car's circles (reused). */
+const walls: Obstacle[] = []
+
+/** One of the car's circles (`off` along its centreline) against one obstacle. */
+function bounceOff(s: CarState, o: Obstacle, fx: number, fz: number, off: number): void {
+  const k2 = T.carGyration * T.carGyration
+  const ccx = s.x + fx * off
+  const ccz = s.z + fz * off
+  if (!circleVsObstacle(ccx, ccz, T.carRadius, o)) return
+  const nx = contact.nx
+  const nz = contact.nz
+  s.x += nx * contact.depth
+  s.z += nz * contact.depth
+  // Lever arm from the car's centre to the contact point; spin about +y is -yawRate.
+  const rx = contact.px - s.x
+  const rz = contact.pz - s.z
+  let wy = -s.yawRate
+  const vcx = s.vx + wy * rz
+  const vcz = s.vz - wy * rx
+  const vn = vcx * nx + vcz * nz
+  if (vn >= 0) return
+  const rn = rz * nx - rx * nz
+  const jn = (-(1 + T.hitRestitution) * vn) / (1 + (rn * rn) / k2)
+  // Friction along the surface, capped by the normal impulse.
+  let tx = vcx - vn * nx
+  let tz = vcz - vn * nz
+  const vt = Math.hypot(tx, tz)
+  let jt = 0
+  if (vt > 1e-6) {
+    tx /= vt
+    tz /= vt
+    const rt = rz * tx - rx * tz
+    jt = -Math.min(vt / (1 + (rt * rt) / k2), T.hitFriction * jn)
+    s.vx += tx * jt
+    s.vz += tz * jt
+    wy += (rt * jt) / k2
+  }
+  s.vx += nx * jn
+  s.vz += nz * jn
+  wy += (rn * jn) / k2
+  s.yawRate = -wy
+  s.hitImpact = Math.max(s.hitImpact, -vn)
+  noteHit(s, -vn, nx, nz)
+  // Body knock: the hit's velocity change throws the body on its springs, like a sharp acceleration
+  // (same signs as roll/pitch from acceleration), plus a jolt upward. It then settles on the springs.
+  const dvx = nx * jn + tx * jt
+  const dvz = nz * jn + tz * jt
+  const dvF = dvx * fx + dvz * fz
+  const dvL = dvx * -fz + dvz * fx
+  const kickMax = T.knockMax
+  s.pitchVel += clamp(-dvF * T.knockPitch, -kickMax, kickMax)
+  s.rollVel += clamp(-dvL * T.knockRoll, -kickMax, kickMax)
+  s.heaveVel += Math.min(Math.hypot(dvx, dvz) * T.knockHeave, kickMax)
+  // A hard knock breaks a drift.
+  if (-vn > 4) s.driftAmt *= 0.4
 }
 
 /**
@@ -502,6 +517,13 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
   s.trackS = centerQ.s
   s.lateral = centerQ.lateral
   s.onIsland = centerQ.onIsland
+  const ground = track.ground
+  s.belowRoad = 0
+  if (ground) {
+    const road = centerQ.height
+    ground.under(s.x, s.z, s.y, centerQ)
+    s.belowRoad = road - centerQ.height
+  }
   const groundC = centerQ.onIsland ? centerQ.height : -Infinity
 
   // Surface grip multipliers averaged per axle.
@@ -516,6 +538,11 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
     const lat = w & 1 ? halfTw : -halfTw
     const q = wheelQ[w]
     track.query(s.x + fx * lon + rx * lat, s.z + fz * lon + rz * lat, s.trackIdx, q)
+    if (ground) {
+      ground.under(s.x + fx * lon + rx * lat, s.z + fz * lon + rz * lat, s.y, q)
+      // A wheel over an edge hangs a little; one against a rock side doesn't ride up it.
+      if (centerQ.onIsland) q.height = clamp(q.height, groundC - 1, groundC + 0.6)
+    }
     s.wheelH[w] = q.onIsland ? q.height : (centerQ.onIsland ? centerQ.height : s.y) - 1
     let grip = q.wTarmac * T.tarmacGrip + q.wDirt * T.dirtGrip + q.wSand * T.sandGrip + q.wGrass * T.grassGrip
     if (!q.onIsland) grip *= 0.2
@@ -563,7 +590,9 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
   // ── Vertical: follow the ground, or fly ─────────────────
   const vyBefore = s.vy
   const wasGrounded = s.grounded
-  const groundVy = groundC > -Infinity && s.groundY > -Infinity ? (groundC - s.groundY) / dt : 0
+  let groundVy = groundC > -Infinity && s.groundY > -Infinity ? (groundC - s.groundY) / dt : 0
+  // Over the edge of a step the ground is somewhere else, not moving.
+  if (ground && Math.abs(groundC - s.groundY) > 0.5) groundVy = 0
   s.groundY = groundC
   s.vy -= T.gravity * dt
   s.y += s.vy * dt
@@ -771,7 +800,7 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
   s.heading = wrapAngle(s.heading - s.yawRate * dt)
   s.x += s.vx * dt
   s.z += s.vz * dt
-  if (track.obstacles.length) collideObstacles(s, track.obstacles)
+  if (track.obstacles.length || track.ground) collideObstacles(s, track)
 
   fx = Math.sin(s.heading)
   fz = Math.cos(s.heading)

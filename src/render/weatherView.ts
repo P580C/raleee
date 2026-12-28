@@ -26,6 +26,7 @@ import {
 } from 'three'
 import type { Track } from '../sim/track'
 import type { TimeOfDay, Weather } from '../sim/weather'
+import { setGroundSnow } from './groundView'
 import { setRoadWet } from './roadSurface'
 import { buildSnowDrifts } from './snowDrifts'
 import { BACKGROUND, type Lighting } from './lighting'
@@ -388,6 +389,7 @@ export class WeatherView {
     this.weather = dominant
     this.night = night > 0.5
     setRoadWet(weights.rain)
+    setGroundSnow(weights.snow)
     // Sun, floor and night: each Weather's look mixed by its share, then towards its night look.
     let sun = 0
     _day.setRGB(0, 0, 0)

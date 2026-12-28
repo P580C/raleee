@@ -105,6 +105,10 @@ export function buildSnowDrifts(track: Track, opts: SnowDriftOptions = {}): Mesh
       hgt[2] = CREST_H + CREST_VAR * crest
       lat[3] = half + EDGE_W + OUTER + 0.6 * swell
       hgt[3] = -0.02
+      // Above a valley there is nothing for a bank to lie on: only what is on the Road.
+      if (track.ground?.heightAt(track.px[k] - track.tz[k] * side * (half + 1), track.pz[k] + track.tx[k] * side * (half + 1)) != null) {
+        lat[2] = lat[3] = edge
+      }
       // Less snow: the drift shrinks back onto the edge line and flattens.
       if (amt < 1) for (let q = 0; q < 4; q++) {
         lat[q] = edge + (lat[q] - edge) * amt

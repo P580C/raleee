@@ -8,6 +8,7 @@ import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Group, LineBas
 import { assetById, type PlaceableAsset } from '../assets/catalogue'
 import { plant } from '../assets/planting'
 import { makeObstacle, type Obstacle } from '../sim/obstacles'
+import { groundHeight } from '../sim/ground'
 import { makeGroundSample, type SceneryItem, type Track } from '../sim/track'
 import { ASSET_MATERIAL } from './assetMesh'
 
@@ -63,13 +64,20 @@ export function buildScenery(
   const stretches = new Map<number, Placement[]>()
   const g = makeGroundSample()
   const add = (asset: PlaceableAsset, x: number, z: number, yaw: number) => {
-    // Stands at the height of the Road nearest to it.
-    track.query(x, z, -1, g)
+    // Stands on the ground under it: shaped ground, or else the height of the Road nearest to it.
+    const y = groundHeight(track, x, z, g)
     const key = Math.floor(g.s / STRETCH)
     let list = stretches.get(key)
     if (!list) stretches.set(key, (list = []))
-    list.push({ asset, x, y: g.height, z, yaw })
-    for (const s of asset.solids) obstacles.push(makeObstacle(s.outline, s.top, x, g.height, z, yaw))
+    list.push({ asset, x, y, z, yaw })
+    for (const s of asset.solids) obstacles.push(makeObstacle(s.outline, s.top, x, y, z, yaw))
+  }
+  /** Not half over the edge of a step. */
+  const level = (x: number, z: number, r: number): boolean => {
+    if (!track.ground) return true
+    const y = groundHeight(track, x, z, g)
+    for (let k = 0; k < 6; k++) if (Math.abs(groundHeight(track, x + Math.cos((k * Math.PI) / 3) * r, z + Math.sin((k * Math.PI) / 3) * r, g) - y) > 0.5) return false
+    return true
   }
   const placed: { x: number; z: number; r: number }[] = []
   for (const it of opts.scenery ?? []) {
@@ -79,7 +87,10 @@ export function buildScenery(
     add(asset, it.x, it.z, (it.r * Math.PI) / 180)
   }
   if (opts.autoScenery !== false) {
-    for (const p of plant(track, { seed: opts.seed, road: opts.road, placed })) add(assetById(p.id)!, p.x, p.z, p.yaw)
+    for (const p of plant(track, { seed: opts.seed, road: opts.road, placed })) {
+      const asset = assetById(p.id)!
+      if (level(p.x, p.z, asset.radius * 0.7)) add(asset, p.x, p.z, p.yaw)
+    }
   }
   for (const items of stretches.values()) group.add(mergedMesh(items))
   return { group, obstacles }
