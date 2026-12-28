@@ -209,6 +209,24 @@ export class Kit {
     }
   }
 
+  /** A block between two four-cornered faces, corners in the same order round each: walls, roofs, awnings. */
+  block(lo: V3[], hi: V3[], paint: Paint): void {
+    const inside = middle([...lo, ...hi])
+    const quad = (a: V3, b: V3, c: V3, d: V3) => {
+      this.tri(a, b, c, inside, paint, 0)
+      this.tri(a, c, d, inside, paint, 0)
+    }
+    for (let i = 0; i < 4; i++) quad(lo[i], lo[(i + 1) % 4], hi[(i + 1) % 4], hi[i])
+    quad(hi[0], hi[1], hi[2], hi[3])
+    quad(lo[0], lo[1], lo[2], lo[3])
+  }
+
+  /** An upright box: the middle of its base, then its width (x), height and depth (z). */
+  box(base: V3, [w, h, d]: V3, paint: Paint): void {
+    const at = (y: number) => corners(base[0], base[2], w, d).map(([x, z]): V3 => [x, y, z])
+    this.block(at(base[1]), at(base[1] + h), paint)
+  }
+
   /** Make the ground under these points solid, up to the highest of them. */
   solidAround(points: V3[]): void {
     const top = Math.max(...points.map((p) => p[1]))
@@ -222,6 +240,11 @@ export class Kit {
   solidPost(x: number, z: number, r: number, top: number): void {
     const xz = Array.from({ length: 8 }, (_, i) => [x + Math.sin((i * Math.PI) / 4) * r, z + Math.cos((i * Math.PI) / 4) * r]).flat()
     this.solids.push({ xz, bottom: 0, top })
+  }
+
+  /** A solid box standing on the ground, its middle at (x, z). */
+  solidBox(x: number, z: number, w: number, d: number, top: number): void {
+    this.solids.push({ xz: corners(x, z, w, d).flat(), bottom: 0, top })
   }
 
   /** The finished asset. `centred` moves the middle of its footprint to the origin (what it turns about). */
@@ -245,6 +268,10 @@ export class Kit {
       size: [hi[0] - lo[0], hi[1], hi[2] - lo[2]],
     }
   }
+}
+
+function corners(x: number, z: number, w: number, d: number): [number, number][] {
+  return [[x - w / 2, z - d / 2], [x + w / 2, z - d / 2], [x + w / 2, z + d / 2], [x - w / 2, z + d / 2]]
 }
 
 function middle(points: V3[]): V3 {

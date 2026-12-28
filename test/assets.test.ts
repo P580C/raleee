@@ -6,6 +6,7 @@ import { isChoice, type Settings } from '../src/assets/recipe'
 const SHIPPED = [
   'boulder-red', 'boulder-grey', 'rocks-red', 'rocks-grey', 'stack-red', 'stack-grey',
   'pine-tall', 'pine-small', 'pine-snowy', 'tree-round', 'tree-dead',
+  'house-cream', 'house-snowy', 'house-tall', 'shop-red', 'shop-blue', 'office-block', 'office-small', 'bus-shelter',
 ]
 
 describe('asset catalogue', () => {
@@ -54,5 +55,20 @@ describe('solid parts', () => {
 
   it('each rock in a pile has its own', () => {
     expect(buildAsset(CATALOGUE.find((e) => e.id === 'rocks-red')!).solids).toHaveLength(4)
+  })
+
+  it('a building\'s are its walls, and a bus shelter is open at the front', () => {
+    const solidAt = (id: string, x: number, z: number) =>
+      buildAsset(CATALOGUE.find((e) => e.id === id)!).solids.some(({ outline: o }) => {
+        for (let i = 0; i < o.length; i += 2) {
+          const j = (i + 2) % o.length
+          if ((o[j] - o[i]) * (z - o[i + 1]) - (o[j + 1] - o[i + 1]) * (x - o[i]) < 0) return false
+        }
+        return true
+      })
+    expect(solidAt('shop-red', 0, 0)).toBe(true)
+    expect(solidAt('shop-red', 0, 5.5)).toBe(false) // under the awning
+    expect(solidAt('bus-shelter', 0, 0.5)).toBe(false)
+    expect(solidAt('bus-shelter', 3.3, 0.5)).toBe(true)
   })
 })

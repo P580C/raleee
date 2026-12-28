@@ -7,10 +7,11 @@
 import data from './catalogue.json'
 import { Kit, type Shape, type Solid, type V3 } from './kit'
 import { isChoice, TRIANGLE_LIMIT, type Group, type Recipe, type Settings } from './recipe'
+import { busShelter, house, office, shop } from './recipes/buildings'
 import { boulders, rockStack } from './recipes/rocks'
 import { deadTree, pine, roundTree } from './recipes/trees'
 
-export const RECIPES: Record<string, Recipe> = { boulders, rockStack, pine, roundTree, deadTree }
+export const RECIPES: Record<string, Recipe> = { boulders, rockStack, pine, roundTree, deadTree, house, shop, office, busShelter }
 
 export interface AssetEntry {
   id: string

@@ -9,5 +9,13 @@
   {"id": "pine-small", "name": "Small pine", "recipe": "pine", "seed": 4, "settings": {"height": 8}},
   {"id": "pine-snowy", "name": "Snowy pine", "recipe": "pine", "seed": 7, "settings": {"height": 11, "snow": 0.8}},
   {"id": "tree-round", "name": "Round tree", "recipe": "roundTree", "seed": 2, "settings": {}},
-  {"id": "tree-dead", "name": "Dead tree", "recipe": "deadTree", "seed": 3, "settings": {}}
+  {"id": "tree-dead", "name": "Dead tree", "recipe": "deadTree", "seed": 3, "settings": {}},
+  {"id": "house-cream", "name": "Cream house", "recipe": "house", "seed": 1, "settings": {}},
+  {"id": "house-snowy", "name": "Snowy house", "recipe": "house", "seed": 4, "settings": {"walls": "blue", "roof": "snow"}},
+  {"id": "house-tall", "name": "Tall house", "recipe": "house", "seed": 6, "settings": {"depth": 9, "floors": 2, "walls": "white", "roof": "slate"}},
+  {"id": "shop-red", "name": "Red shop", "recipe": "shop", "seed": 2, "settings": {}},
+  {"id": "shop-blue", "name": "Blue shop", "recipe": "shop", "seed": 5, "settings": {"width": 15, "units": 2, "colour": "blue"}},
+  {"id": "office-block", "name": "Office block", "recipe": "office", "seed": 3, "settings": {}},
+  {"id": "office-small", "name": "Small office", "recipe": "office", "seed": 8, "settings": {"width": 12, "depth": 12, "floors": 2, "units": 2}},
+  {"id": "bus-shelter", "name": "Bus shelter", "recipe": "busShelter", "seed": 1, "settings": {}}
 ]
