@@ -5,7 +5,9 @@
  * where you start on the Road, replacing what came after. Tap the Road to move the arrow.
  *
  * ELEVATION: drag the Road up or down a level at a time; the Road either side becomes ramps.
- * SURFACE: paint tarmac, dirt or sand along the Road (both in src/sim/roadEdit.ts).
+ * SURFACE: paint tarmac, dirt or sand along the Road.
+ * ROUNDABOUT: press on the Road to see one there, slide it along, let go to place it. Tap one to take it away
+ * (all three in src/sim/roadEdit.ts).
  *
  * SCENERY: place models (public/models/scenery.json). Tap a model to drop it in the middle of the view; tap a
  * placed model to select it, drag it to move it, rotate, duplicate or delete it.
@@ -31,7 +33,7 @@ import {
   type PieceLayout,
   type PieceTrackData,
 } from '../sim/pieces'
-import { jointHeights, liftRoad, paintRoad, pieceNear } from '../sim/roadEdit'
+import { jointHeights, liftRoad, paintRoad, pieceNear, removeRoundabout, stampRoundabout, type Stamp } from '../sim/roadEdit'
 import { makeGroundSample, roadSurface, SURFACES, Track, type SceneryItem, type SurfaceName } from '../sim/track'
 import { deleteUserTrack, findTrack, isPieceTrack, listTracks, saveUserTrack } from '../tracks/registry'
 import { escapeHtml } from '../ui/menu'
@@ -59,11 +61,12 @@ const SNAP_POS = 1
 const SNAP_ROT = 15
 
 /** The toolbar. With no tool picked, dragging moves the view. */
-type Tool = 'draw' | 'lift' | 'paint' | 'scenery'
+type Tool = 'draw' | 'lift' | 'paint' | 'stamp' | 'scenery'
 const TOOLS: { id: Tool; label: string }[] = [
   { id: 'draw', label: 'DRAW' },
   { id: 'lift', label: 'ELEVATION' },
   { id: 'paint', label: 'SURFACE' },
+  { id: 'stamp', label: 'ROUNDABOUT' },
   { id: 'scenery', label: 'SCENERY' },
 ]
 /** Elevation: how many pieces either side rise with the one you drag. */
@@ -141,6 +144,19 @@ export class Editor {
   private edit:
     | { kind: 'paint'; before: string; s: number; changed: boolean }
     | { kind: 'lift'; before: string; pieces: string; piece: number; y: number; levels: number }
+    | {
+        kind: 'stamp'
+        before: string
+        /** The Stage without the new roundabout: the pointer is followed along this Road, which stays still. */
+        data: PieceTrackData
+        layout: PieceLayout
+        track: Track
+        /** Where the pointer is along it (null: off the Road, so nothing is placed). */
+        s: number | null
+        /** Taking one away instead of placing one. */
+        remove: boolean
+        stamp: Stamp | null
+      }
     | null = null
   /** The Road has changed under the pointer and needs drawing again. */
   private stale = false
@@ -648,9 +664,44 @@ export class Editor {
     }
   }
 
+  /** Hold a roundabout over the Road under a screen point, or take hold of one already there. */
+  private startStamp(x: number, y: number): boolean {
+    if (!this.data.pieces.length || !this.screenToGround(x, y)) return false
+    const { x: hx, z: hz } = this.hit
+    const layout = this.layout!
+    const ring = layout.junctions.findIndex((j) => Math.hypot(j.x - hx, j.z - hz) < j.ring + this.track!.width)
+    const s = this.roadAt(x, y)
+    if (ring < 0 && s === null) return false
+    const before = JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel })
+    this.edit = { kind: 'stamp', before, data: this.data, layout, track: this.track!, s, remove: ring >= 0, stamp: null }
+    if (ring >= 0) {
+      const at = this.data.pieces.map((p, i) => (p.k === 'roundabout' ? i : -1)).filter((i) => i >= 0)[ring]
+      this.data = { ...this.data, pieces: removeRoundabout(this.data.pieces, at) }
+    }
+    this.stale = true
+    return true
+  }
+
+  /** Work out where the roundabout goes for the pointer's latest position. */
+  private fitStamp(): void {
+    const ed = this.edit
+    if (ed?.kind !== 'stamp' || ed.remove) return
+    ed.stamp = ed.s === null ? null : stampRoundabout(ed.data, ed.layout, ed.track.width, ed.s)
+    this.data = ed.stamp ? { ...ed.data, pieces: ed.stamp.pieces } : ed.data
+  }
+
   private moveEdit(x: number, y: number): void {
     const ed = this.edit
     if (!ed) return
+    if (ed.kind === 'stamp') {
+      if (ed.remove || !this.screenToGround(x, y)) return
+      ed.track.query(this.hit.x, this.hit.z, -1, this.gs)
+      const s = this.gs.offDist > ed.track.width * 1.5 ? null : this.gs.s
+      if (s === ed.s || (s !== null && ed.s !== null && Math.abs(s - ed.s) < 2)) return
+      ed.s = s
+      this.stale = true
+      return
+    }
     if (ed.kind === 'paint') {
       const s = this.roadAt(x, y)
       if (s !== null) this.paintTo(s)
@@ -683,6 +734,7 @@ export class Editor {
     const t0 = performance.now()
     if (t0 < this.nextDraw) return
     this.stale = false
+    this.fitStamp()
     this.rebuild()
     const t1 = performance.now()
     this.nextDraw = t1 + (t1 - t0)
@@ -691,13 +743,16 @@ export class Editor {
   private endEdit(): void {
     const ed = this.edit
     if (!ed) return
+    if (this.stale) this.fitStamp()
     this.edit = null
     this.stale = false
-    if (ed.kind === 'paint' ? ed.changed : ed.levels !== 0) {
+    if (ed.kind === 'paint' ? ed.changed : ed.kind === 'lift' ? ed.levels !== 0 : ed.remove || ed.stamp) {
+      if (ed.kind === 'stamp') this.sel = this.data.pieces.length - 1
       this.pushSnapshot(ed.before)
       this.persist()
     }
     this.rebuild()
+    if (ed.kind === 'stamp' && !ed.remove && !ed.stamp && ed.s !== null) this.flash('No room for a roundabout here')
   }
 
   // ── Drawing ──────────────────────────────────────────
@@ -839,7 +894,18 @@ export class Editor {
         const h = (hs[ed.piece] + hs[ed.piece + 1]) / 2
         hint = `Height ${h > 0 ? '+' : ''}${h.toFixed(1)} m`
       }
-    } else this.attrsEl.innerHTML = ''
+    } else {
+      this.attrsEl.innerHTML = ''
+      if (this.tool === 'stamp') {
+        const ed = this.edit
+        hint = 'Press on the Road to add one, tap one to remove it'
+        if (ed?.kind === 'stamp') {
+          if (ed.remove) hint = 'Let go to remove it'
+          else if (ed.stamp) hint = ed.stamp.moved ? 'Let go to place it: the Road after it moves' : 'Let go to place it'
+          else hint = ed.s === null ? 'Off the Road' : 'No room here'
+        }
+      }
+    }
     this.infoEl.innerHTML =
       `${hint} · <b>${(len / 1000).toFixed(2)}</b> km` + (this.overlaps.size ? ' · <span class="warn">Road overlaps</span>' : '')
   }
@@ -989,6 +1055,8 @@ export class Editor {
       if (this.tool === 'draw') {
         // The line starts once the pointer moves: a tap moves the arrow instead.
         this.penId = e.pointerId
+      } else if (this.tool === 'stamp') {
+        if (this.startStamp(e.clientX, e.clientY)) this.penId = e.pointerId
       } else if (this.tool === 'paint' || this.tool === 'lift') {
         // On the Road the tool takes hold; anywhere else pans.
         const s = this.roadAt(e.clientX, e.clientY)

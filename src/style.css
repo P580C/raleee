@@ -911,12 +911,12 @@ body {
   padding: 0 10px 8px;
 }
 .ed .ed-tabs button {
-  flex: 1;
+  flex: 1 1 auto;
   height: 40px;
-  font-size: 12px;
-  padding: 0 2px;
+  font-size: clamp(10px, 2.9vw, 13px);
+  padding: 0 3px;
   font-style: italic;
-  letter-spacing: 0.04em;
+  letter-spacing: 0;
   border-radius: 8px;
 }
 .ed .ed-tabs button.on {

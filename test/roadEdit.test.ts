@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { layoutPieces, LEVEL, parsePieces, piecesToTrackData, type Piece, type PieceTrackData } from '../src/sim/pieces'
-import { jointHeights, liftRoad, paintRoad, paintSlices } from '../src/sim/roadEdit'
+import { findOverlaps, layoutPieces, LEVEL, parsePieces, piecesToTrackData, type Piece, type PieceTrackData } from '../src/sim/pieces'
+import { jointHeights, liftRoad, paintRoad, paintSlices, removeRoundabout, stampRoundabout } from '../src/sim/roadEdit'
 import { makeGroundSample, Track } from '../src/sim/track'
 
 const stage = (pieces: Piece[]): PieceTrackData => ({ format: 'pieces', name: 't', heading: 225, pieces })
@@ -113,5 +113,64 @@ describe('lifting the Road', () => {
         if (x.k === 'roundabout') expect(x.rise).toBeUndefined()
       }
     }
+  })
+})
+
+describe('stamping a roundabout', () => {
+  const stamp = (p: Piece[], piece: number, f = 0.5) => {
+    const L = layoutPieces(stage(p))
+    return stampRoundabout(stage(p), L, 14, L.pieceS[piece] + (L.pieceS[piece + 1] - L.pieceS[piece]) * f)
+  }
+  const kinds = (p: Piece[]) => p.map((x) => x.k + (x.t ?? '')).join(' ')
+  const end = (p: Piece[]) => layoutPieces(stage(p)).ends.at(-1)!
+
+  it('takes the place of two straights or a 90 degree bend without moving the Road after it', () => {
+    const p = road('S S S S R90 S S')
+    const a = stamp(p, 1, 1)!
+    expect(kinds(a.pieces)).toBe('straight roundaboutS straight bend90R straight straight')
+    const b = stamp(p, 4)!
+    expect(kinds(b.pieces)).toBe('straight straight straight straight roundaboutR straight straight')
+    for (const r of [a, b]) {
+      expect(r.moved).toBe(false)
+      expect(Math.hypot(end(r.pieces).x - end(p).x, end(r.pieces).z - end(p).z)).toBeLessThan(1e-6)
+      expect(end(r.pieces).deg).toBe(end(p).deg)
+    }
+    // The Stage it was given is left alone.
+    expect(kinds(p)).toBe('straight straight straight straight bend90R straight straight')
+  })
+
+  it('goes in between pieces where neither is near, and the Road moves along', () => {
+    const p = road('S L45 R45 L45 R45 L45 R45 S')
+    const r = stamp(p, 3)!
+    expect(r.moved).toBe(true)
+    expect(r.pieces).toHaveLength(9)
+    expect(r.pieces[r.at].k).toBe('roundabout')
+    expect(findOverlaps(layoutPieces(stage(r.pieces)), 14).size).toBe(0)
+  })
+
+  it('is refused where it would run into other Road', () => {
+    // Up, over and back down 36 m away: room for the Road, not for a ring and its side arms.
+    const p = road('S S S S S S RS RS S S S S')
+    expect(findOverlaps(layoutPieces(stage(p)), 14).size).toBe(0)
+    expect(stamp(p, 3)).toBeNull()
+  })
+
+  it('stays level on a hill, and the Road gets back to its height', () => {
+    const p = road('S S^ S^ S^ S S S Sv S S')
+    const r = stamp(p, 2, 1)!
+    const hs = jointHeights(r.pieces).map((h) => h / LEVEL)
+    expect(r.pieces[r.at].rise).toBeUndefined()
+    expect(hs[r.at + 1]).toBe(hs[r.at])
+    expect(hs.at(-1)).toBe(2)
+    r.pieces.forEach((x) => expect(Math.abs(x.rise ?? 0)).toBeLessThanOrEqual(LEVEL))
+  })
+
+  it('takes on the Surface under it, and comes off again', () => {
+    const p = road('S S S S R90 S S', 'sand')
+    const a = stamp(p, 1, 1)!
+    expect(a.pieces[a.at].surface).toBe('sand')
+    expect(removeRoundabout(a.pieces, a.at)).toEqual(p)
+    const b = stamp(p, 4)!
+    expect(removeRoundabout(b.pieces, b.at)).toEqual(p)
   })
 })
