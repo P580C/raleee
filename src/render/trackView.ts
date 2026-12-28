@@ -17,6 +17,7 @@ import {
   ReplaceStencilOp,
   ShadowMaterial,
 } from 'three'
+import { buildGroundView, cutShapedGround } from './groundView'
 import { matte } from './materials'
 import { roadSurfaceMaterial } from './roadSurface'
 import type { Junction, Track } from '../sim/track'
@@ -244,7 +245,11 @@ export function buildTrackView(track: Track, opts: TrackViewOptions = {}): Group
   lineMesh.receiveShadow = true
   group.add(roadMesh, lineMesh)
 
-  if (opts.ground !== false) group.add(buildGroundShadow(track))
+  if (opts.ground !== false) {
+    group.add(buildGroundShadow(track))
+    const shaped = buildGroundView(track)
+    if (shaped) group.add(shaped)
+  }
   return group
 }
 
@@ -385,6 +390,7 @@ export function buildGroundShadow(track: Track): Mesh {
     stencilFunc: NotEqualStencilFunc,
     stencilZPass: ReplaceStencilOp,
   })
+  if (track.ground) cutShapedGround(mat, track.ground)
   const mesh = new Mesh(geo, mat)
   mesh.receiveShadow = true
   mesh.renderOrder = -1

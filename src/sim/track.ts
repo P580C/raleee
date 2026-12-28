@@ -2,6 +2,7 @@
  * Track data → dense centreline samples, plus ground queries for the simulation.
  * Pure: no three.js. Used by both sim and render.
  */
+import { Ground, type GroundData } from './ground'
 import { smoothstep } from './math'
 import type { Obstacle } from './obstacles'
 
@@ -78,6 +79,8 @@ export interface TrackData {
   junctions?: JunctionData[]
   /** Placed scenery (drawn and collided with by the renderer; the sim ignores it). */
   scenery?: SceneryItem[]
+  /** Ground shaped into hills and valleys (none: it all follows the Road's height). */
+  ground?: GroundData
   /** Plant rocks and trees along the Road (default true). */
   autoScenery?: boolean
 }
@@ -146,6 +149,8 @@ export class Track {
   /** Scenery the car can hit. Filled in by whoever places scenery (static after that). */
   obstacles: Obstacle[] = []
   readonly junctions: Junction[]
+  /** Shaped ground, or null on a Stage without any. */
+  readonly ground: Ground | null
   readonly n: number
   readonly length: number
   readonly startIdx: number
@@ -293,6 +298,7 @@ export class Track {
     const fp = P.findIndex((p) => p.finish)
     this.finishIdx = fp >= 0 ? pointIdx[fp] : this.closed ? this.startIdx : n - 1
     this.finishS = this.ps[this.finishIdx]
+    this.ground = data.ground?.cells.length ? new Ground(this, data.ground) : null
   }
 
   headingAt(i: number): number {
@@ -341,7 +347,7 @@ export class Track {
 
   /**
    * Ground under (x,z). `hint` is the idx from a previous query (or -1 for a global search).
-   * Writes into `out`; allocates nothing.
+   * Writes into `out`; allocates nothing. Heights here are the Road's: `ground.under` puts shaped ground on top.
    */
   query(x: number, z: number, hint: number, out: GroundSample): void {
     const n = this.n

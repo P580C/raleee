@@ -6,6 +6,7 @@
  * Pure data and maths (no three.js). `piecesToTrackData` turns a piece list into the spline format the sim
  * already uses: points every few metres along exact arcs, so the centreline is the true geometry.
  */
+import { LEVEL, type GroundData } from './ground'
 import { roadSurface, type JunctionData, type SceneryItem, type SurfaceName, type TrackData, type TrackPoint } from './track'
 
 export type PieceKind = 'straight' | 'bend45' | 'bend90' | 'large90' | 'small90' | 'roundabout'
@@ -35,6 +36,8 @@ export interface PieceTrackData {
   pieces: Piece[]
   /** Scenery placed in the editor. */
   scenery?: SceneryItem[]
+  /** Ground shaped into hills and valleys. */
+  ground?: GroundData
   /** Plant rocks and trees along the Road (default true). */
   autoScenery?: boolean
 }
@@ -115,7 +118,7 @@ function roundaboutLine(exit: Turn, step: number): { pts: [number, number][]; le
 export const PIECE_KINDS = Object.keys(PIECES) as PieceKind[]
 
 /** Height of one level (m): the editor's ramp pieces rise or drop by this. */
-export const LEVEL = 2.5
+export { LEVEL }
 /** Straight road before the start line, so the stage begins off the bottom of the screen (m). */
 export const LEAD_IN = 200
 /** Straight road after the finish line, to stop on (m). */
@@ -296,6 +299,7 @@ export function piecesToTrackData(data: PieceTrackData): TrackData {
     junctions,
     scenery: data.scenery,
     autoScenery: data.autoScenery,
+    ground: data.ground,
     name: data.name,
     width: data.width ?? DEFAULTS.width,
     verge: data.verge ?? DEFAULTS.verge,
