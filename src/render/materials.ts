@@ -2,7 +2,7 @@
  * Shared materials, matching the Brick Snap Lab look: the car is glossy toy plastic (clearcoat plus a
  * fake-subsurface "glow"), the world is matte. Both stay flat-shaded for the low-poly style.
  */
-import { type ColorRepresentation, MeshPhysicalMaterial, type Texture, MeshStandardMaterial, type MeshStandardMaterialParameters, ShaderChunk, type WebGLProgramParametersWithUniforms } from 'three'
+import { type ColorRepresentation, MeshPhysicalMaterial, MeshStandardMaterial, type MeshStandardMaterialParameters, ShaderChunk, type WebGLProgramParametersWithUniforms } from 'three'
 
 /** Shared by every plastic material; lighting.ts sets it from look.glow. 0 = plain physical shading. */
 export const plasticUniforms = { plasticGlow: { value: 0 } }
@@ -42,17 +42,6 @@ export function plastic(color: ColorRepresentation): MeshPhysicalMaterial {
     m.customProgramCacheKey = () => 'plastic'
     plasticCache.set(key, m)
   }
-  return m
-}
-
-/**
- * Toy plastic that takes its colours from a texture: LEGO imports carry a shared palette texture (one texel
- * per LDraw colour, NEAREST filtered) and per-vertex UVs into it. Smooth normals come from the import.
- */
-export function plasticMapped(map: Texture, transparent = false): MeshPhysicalMaterial {
-  const m = new MeshPhysicalMaterial({ map, roughness: 0.3, clearcoat: 0.35, clearcoatRoughness: 0.25, transparent, opacity: transparent ? 0.6 : 1 })
-  m.onBeforeCompile = onPlasticCompile
-  m.customProgramCacheKey = () => 'plastic'
   return m
 }
 

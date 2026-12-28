@@ -29,7 +29,7 @@ describe('asset catalogue', () => {
   })
 
   it('reports entries that are not ready', () => {
-    expect(assetProblems({ recipe: 'lego', seed: 1, settings: {} })).toHaveLength(1)
+    expect(assetProblems({ recipe: 'cloud', seed: 1, settings: {} })).toHaveLength(1)
     expect(assetProblems({ recipe: 'pine', seed: 1, settings: { height: 99 } })).toEqual(["Height can't be 99"])
     expect(assetProblems({ recipe: 'pine', seed: 1, settings: { wheels: 4 } })).toHaveLength(1)
   })

@@ -78,7 +78,7 @@ export interface TrackData {
   junctions?: JunctionData[]
   /** Placed scenery (drawn and collided with by the renderer; the sim ignores it). */
   scenery?: SceneryItem[]
-  /** Scatter the test mounds along the road (default true). */
+  /** Plant rocks and trees along the Road (default true). */
   autoScenery?: boolean
 }
 
