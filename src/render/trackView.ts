@@ -512,7 +512,7 @@ export function buildRoadOverlay(track: Track, i0: number, i1: number, color: st
   }
   const g = new BufferGeometry()
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3))
-  const m = new Mesh(g, new MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: DoubleSide }))
+  const m = new Mesh(g, new MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, depthTest: false, side: DoubleSide }))
   m.renderOrder = 3
   return m
 }

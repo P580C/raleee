@@ -862,10 +862,6 @@ body {
   font-size: 12px;
   padding: 0 4px;
 }
-.ed .ed-tools button.on {
-  background: var(--ink);
-  color: #fff;
-}
 .ed-bottom {
   position: absolute;
   left: 0;
@@ -915,10 +911,12 @@ body {
   padding: 0 10px 8px;
 }
 .ed .ed-tabs button {
-  height: 30px;
+  flex: 1;
+  height: 40px;
   font-size: 12px;
+  padding: 0 2px;
   font-style: italic;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.04em;
   border-radius: 8px;
 }
 .ed .ed-tabs button.on {
@@ -926,11 +924,10 @@ body {
   color: #fff;
 }
 .ed-info {
-  flex: 1;
-  min-width: 0;
+  padding: 0 10px 8px;
   font-size: 12px;
   font-weight: 700;
-  text-align: right;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -950,30 +947,18 @@ body {
   overflow-y: auto;
   touch-action: pan-y;
 }
-.ed-grid.pieces {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
-}
 .ed-grid.models {
   grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
 }
-.ed .ed-piece,
 .ed .ed-model {
-  height: 78px;
+  height: 96px;
   padding: 4px 2px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  background: var(--pale);
-  min-width: 0;
-}
-.ed .ed-model {
-  height: 96px;
   background: #fff;
-}
-.ed-piece svg {
-  width: 48px;
-  height: 48px;
+  min-width: 0;
 }
 .ed-model img,
 .ed-model i {
@@ -981,7 +966,6 @@ body {
   height: 68px;
   object-fit: contain;
 }
-.ed-piece span,
 .ed-model span {
   font-size: 10px;
   letter-spacing: 0;
@@ -990,7 +974,6 @@ body {
   text-overflow: ellipsis;
   max-width: 100%;
 }
-.ed .ed-piece:active,
 .ed .ed-model:active {
   background: var(--yellow);
 }

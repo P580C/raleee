@@ -18,6 +18,8 @@ export interface Piece {
   t?: Turn
   /** Surface from this piece on (inherits from the previous piece if omitted). */
   surface?: SurfaceName
+  /** Painted in the editor: the Surface of each equal slice along the piece (`surface` is then the first). */
+  paint?: SurfaceName[]
   /** Height change over the piece (m): ramps up or down a level. */
   rise?: number
 }
@@ -223,7 +225,17 @@ export function layoutPieces(data: PieceTrackData): PieceLayout {
     pieceS.push(s)
     const pts: number[] = []
     if (p.k === 'roundabout') roundabout(p.t ?? 'S', pts)
-    else walk(pieceLength(p), turnDegOf(p), p.rise ?? 0, pts)
+    else {
+      const first = points.length - 1
+      walk(pieceLength(p), turnDegOf(p), p.rise ?? 0, pts)
+      if (p.paint?.length) {
+        const count = points.length - 1 - first
+        for (let k = 0; k < count; k++) {
+          const c = roadSurface(p.paint[Math.floor((k * p.paint.length) / count)]) ?? surface
+          if (c !== surface) points[first + k].surface = surface = c
+        }
+      }
+    }
     piecePts.push(pts)
     ends.push({ ...pose })
   }
