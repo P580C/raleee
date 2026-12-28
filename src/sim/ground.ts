@@ -1,10 +1,10 @@
 /**
  * Shaped ground: hills and valleys beside the Road, in flat steps of one level with cut rock sides. The ground
  * is a mosaic of irregular cells (Voronoi cells of a jittered grid, so edges are ragged and never line up with
- * the grid) and a Stage stores a whole-number level for the shaped ones only. Everything else keeps following
+ * the grid; some stretches of side lean back, others stand straight) and a Stage stores a whole-number level for the shaped ones only. Everything else keeps following
  * the nearest Road height. Pure data and maths (no three.js); the per-step queries allocate nothing.
  */
-import type { Obstacle } from './obstacles'
+import { convexHull, type Obstacle } from './obstacles'
 import { makeGroundSample, type GroundSample, type Track } from './track'
 
 /** One height level (m): a Road ramp climbs one, and the ground moves in steps of one. */
@@ -23,7 +23,33 @@ export const DECK_EDGE = 0.35
 const CLIMB = 0.6
 /** The furthest from the Road the ground can be pushed down (m from the centreline): the floor ends at Track.island. */
 const PUSH_REACH = 42
+/** How far the most slanted rock sides lean (m across per m of height), and the most one step's corner moves. */
+const LEAN = 0.95
+const LEAN_MAX = 2.6
 const NONE = -128
+
+/**
+ * How much the rock leans at a corner, in the cells' frame (m across per m up). Changes slowly along a side, so
+ * whole stretches slope and others are sheer.
+ */
+function leanAt(x: number, z: number): number {
+  const v = Math.sin(x * 0.13 + 1.7 * Math.sin(z * 0.06)) + Math.sin(z * 0.15 + 1.3 * Math.sin(x * 0.07) + 2)
+  return Math.max(0, Math.min(1, v * 1.1 + 0.45)) * LEAN
+}
+
+/** Where a corner of the cells sits at each height that meets there, lowest first (in the cells' frame). */
+export interface Corner {
+  h: number[]
+  x: number[]
+  z: number[]
+}
+/** A cell's flat part, and how each of its sides slopes away beyond it. */
+interface Face {
+  /** Corners of the flat part. */
+  pts: Float64Array
+  /** Height across each edge. */
+  far: Float64Array
+}
 
 /** Stored in a Stage. Cells live in a frame turned about the origin, so ROTATE STAGE never re-cuts them. */
 export interface GroundData {
@@ -118,6 +144,13 @@ function shapeDist(s: CellShape, x: number, z: number): number {
   return inside ? 0 : best
 }
 
+/** How far (x, z) is outside the edge from a to b of a counter-clockwise outline (negative inside). */
+function beyond(ax: number, az: number, bx: number, bz: number, x: number, z: number): number {
+  const ex = bx - ax
+  const ez = bz - az
+  return ((x - ax) * ez - (z - az) * ex) / (Math.hypot(ex, ez) || 1)
+}
+
 /** Turn about the origin the way headings go: (0, 1) becomes (sin, cos). */
 function turned(deg: number): { c: number; s: number } {
   const a = (deg * Math.PI) / 180
@@ -139,6 +172,9 @@ export class Ground {
   /** Height of each shaped cell and of the unshaped ones beside them (-Infinity: nothing to hit). */
   private readonly tops: Float32Array
   private readonly walls: (Obstacle | undefined)[]
+  /** Made when first asked for; null: flat to its outline. */
+  private readonly faces = new Map<number, Face | null>()
+  private readonly g = makeGroundSample()
   private ci = 0
   private cj = 0
 
@@ -244,10 +280,119 @@ export class Ground {
     return l === NONE ? null : l
   }
 
+  /**
+   * Where corner `k` of a cell sits at each height that meets there. Rock leans back from its foot, so a hill
+   * never comes nearer the Road than its outline; the banks of a valley keep their top edge on the outline of
+   * the unshaped ground and slope out over the floor. All three cells at a corner work out the same answer.
+   */
+  corner(i: number, j: number, k: number): Corner {
+    const { pts, nb } = cellShape(i, j)
+    const vx = pts[k * 2]
+    const vz = pts[k * 2 + 1]
+    const p = nb[(k + nb.length - 1) % nb.length]
+    const q = nb[k]
+    const cells = [[i, j], [i + p[0], j + p[1]], [i + q[0], j + q[1]]]
+    let plain: number | null = null
+    const hs = cells.map(([a, b]) => {
+      const l = this.levelOf(a, b)
+      if (l !== null) return l * LEVEL
+      if (plain === null) {
+        this.track.query(...this.toWorld(vx, vz), -1, this.g)
+        plain = this.g.height
+      }
+      return plain
+    })
+    const h = [...new Set(hs)].sort((a, b) => a - b)
+    const x = h.map(() => vx)
+    const z = h.map(() => vz)
+    const lean = leanAt(vx, vz)
+    if (!lean || h.length < 2) return { h, x, z }
+    /** Knot `to` is knot `from` moved over the cells in `set`: along the edge two share, or towards the only one's point. */
+    const move = (from: number, to: number, set: number[][]) => {
+      let tx = siteX(set[0][0], set[0][1])
+      let tz = siteZ(set[0][0], set[0][1])
+      if (set.length > 1) {
+        const s = cellShape(set[0][0], set[0][1])
+        const e = s.nb.findIndex(([a, b]) => a === set[1][0] - set[0][0] && b === set[1][1] - set[0][1])
+        tx = vx
+        tz = vz
+        if (e >= 0) {
+          for (const m of [e, (e + 1) % s.nb.length]) {
+            if (Math.hypot(s.pts[m * 2] - vx, s.pts[m * 2 + 1] - vz) > Math.hypot(tx - vx, tz - vz)) {
+              tx = s.pts[m * 2]
+              tz = s.pts[m * 2 + 1]
+            }
+          }
+        }
+      }
+      const dx = tx - x[from]
+      const dz = tz - z[from]
+      const d = Math.hypot(dx, dz) || 1
+      const f = Math.min(lean * Math.abs(h[to] - h[from]), LEAN_MAX, d * 0.45) / d
+      x[to] = x[from] + dx * f
+      z[to] = z[from] + dz * f
+    }
+    const ref = plain === null ? 0 : h.indexOf(plain)
+    for (let n = ref + 1; n < h.length; n++) move(n - 1, n, cells.filter((_, c) => hs[c] >= h[n]))
+    for (let n = ref - 1; n >= 0; n--) move(n + 1, n, cells.filter((_, c) => hs[c] <= h[n]))
+    return { h, x, z }
+  }
+
+  /** The flat part of a shaped cell. */
+  private face(i: number, j: number, k: number): Face | null {
+    let f = this.faces.get(k)
+    if (f !== undefined) return f
+    const s = cellShape(i, j)
+    const n = s.nb.length
+    const own = this.eff[k] * LEVEL
+    const pts = new Float64Array(n * 2)
+    const far = new Float64Array(n)
+    let moved = false
+    for (let e = 0; e < n; e++) {
+      const c = this.corner(i, j, e)
+      const m = c.h.indexOf(own)
+      pts[e * 2] = c.x[m]
+      pts[e * 2 + 1] = c.z[m]
+      if (Math.abs(c.x[m] - s.pts[e * 2]) + Math.abs(c.z[m] - s.pts[e * 2 + 1]) > 0.01) moved = true
+      far[e] = this.tops[k + s.nb[e][1] * this.w + s.nb[e][0]]
+    }
+    f = moved ? { pts, far } : null
+    this.faces.set(k, f)
+    return f
+  }
+
   /** Height of the shaped ground at a world point, or null where it isn't shaped. */
   heightAt(x: number, z: number): number | null {
     const l = this.localLevel(x, z)
-    return l === NONE ? null : l * LEVEL
+    if (l === NONE) return null
+    const own = l * LEVEL
+    const f = this.face(this.ci, this.cj, this.index(this.ci, this.cj))
+    if (!f) return own
+    // Beyond the flat part: down (or up) the slope of the nearest side.
+    const lx = x * this.cos - z * this.sin
+    const lz = x * this.sin + z * this.cos
+    const p = f.pts
+    const o = cellShape(this.ci, this.cj).pts
+    const n = f.far.length
+    let best = 0
+    let h = own
+    for (let k = 0; k < n; k++) {
+      if (f.far[k] === own) continue
+      const m = (k + 1) % n
+      const over = beyond(p[k * 2], p[k * 2 + 1], p[m * 2], p[m * 2 + 1], lx, lz)
+      if (over <= 0) continue
+      const left = Math.max(0, -beyond(o[k * 2], o[k * 2 + 1], o[m * 2], o[m * 2 + 1], lx, lz))
+      const t = over / (over + left)
+      if (t <= best) continue
+      best = t
+      h = own + (f.far[k] - own) * t
+    }
+    return h
+  }
+
+  /** Number of the cell under a world point, for wallsNear to leave out. */
+  cellAt(x: number, z: number): number {
+    return this.localLevel(x, z) === NONE ? -1 : this.index(this.ci, this.cj)
   }
 
   private localLevel(x: number, z: number): number {
@@ -261,23 +406,27 @@ export class Ground {
 
   /**
    * Turn a Track query at (x, z) into the ground a car at height `y` meets there. Where the Road runs above
-   * a valley, a car level with it is on the Road, and one below it is on the valley floor.
+   * a valley, a car level with it is on the Road, and one below it is on the valley floor. True if it is shaped ground.
    */
-  under(x: number, z: number, y: number, q: GroundSample): void {
-    const l = this.localLevel(x, z)
-    if (l === NONE) return
+  under(x: number, z: number, y: number, q: GroundSample): boolean {
+    const h = this.heightAt(x, z)
+    if (h === null) return false
     const deck = q.offDist <= DECK_EDGE
-    if (deck && y > q.height - 1.2) return
+    if (deck && y > q.height - 1.2) return false
     // Down in a valley is well off the Road, even right beside or under it.
-    if (q.height - l * LEVEL > CLIMB) q.offDist = Math.max(q.offDist, this.track.width)
-    q.height = l * LEVEL
+    if (q.height - h > CLIMB) q.offDist = Math.max(q.offDist, this.track.width)
+    q.height = h
     q.onIsland = true
     q.roadness = q.wTarmac = q.wDirt = q.wSand = 0
     q.wGrass = 1
+    return true
   }
 
-  /** Lists the rock walls a circle might touch in `out` (cells higher than a car at `y` can climb); returns how many. */
-  wallsNear(x: number, z: number, r: number, y: number, out: Obstacle[]): number {
+  /**
+   * Lists the rock walls a circle might touch in `out` (cells higher than a car at `y` can climb); returns how
+   * many. `on` is the cell the car itself is over (cellAt): it is on its way down that one's slope.
+   */
+  wallsNear(x: number, z: number, r: number, y: number, on: number, out: Obstacle[]): number {
     let count = 0
     const lx = x * this.cos - z * this.sin
     const lz = x * this.sin + z * this.cos
@@ -288,7 +437,7 @@ export class Ground {
     for (let j = jA; j <= jB; j++) {
       for (let i = iA; i <= iB; i++) {
         const k = this.index(i, j)
-        if (this.tops[k] > y + CLIMB) out[count++] = this.walls[k] ??= this.wall(i, j, this.tops[k])
+        if (this.tops[k] > y + CLIMB && k !== on) out[count++] = this.walls[k] ??= this.wall(i, j, this.tops[k])
       }
     }
     return count
@@ -298,16 +447,21 @@ export class Ground {
   private wall(i: number, j: number, top: number): Obstacle {
     const s = cellShape(i, j)
     const n = s.nb.length
-    const pts = new Float64Array(n * 2)
+    let pts: Float64Array = new Float64Array(n * 2)
     const [cx, cz] = this.toWorld(siteX(i, j), siteZ(i, j))
+    // Unshaped ground above a valley: its banks slope out over the floor, so a car stops at their foot.
+    const bank = this.levelOf(i, j) === null
     let r = 0
     for (let k = 0; k < n; k++) {
-      const [x, z] = this.toWorld(s.pts[k * 2], s.pts[k * 2 + 1])
+      const c = bank ? this.corner(i, j, k) : null
+      const [x, z] = this.toWorld(c ? c.x[0] : s.pts[k * 2], c ? c.z[0] : s.pts[k * 2 + 1])
       pts[k * 2] = x
       pts[k * 2 + 1] = z
       r = Math.max(r, Math.hypot(x - cx, z - cz))
     }
-    return { cx, cz, r, base: top - LEVEL, top, pts, n }
+    // (Collision wants no dents.)
+    if (bank) pts = convexHull(pts)
+    return { cx, cz, r, base: top - LEVEL, top, pts, n: pts.length / 2 }
   }
 
   toWorld(x: number, z: number): [number, number] {

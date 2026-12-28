@@ -1,12 +1,12 @@
 /**
- * Shaped ground (sim/ground.ts): flat grass tops and valley floors with cut rock sides, merged into one mesh
+ * Shaped ground (sim/ground.ts): flat grass tops and valley floors with cut rock sides, some sloping, merged into one mesh
  * per block so far-off hills cost nothing. Rock is drawn in rough bands, each corner pushed in or out a little;
  * every wall works that out from the position alone, so neighbouring walls always meet. Snow whitens the tops
  * and rain darkens them.
  */
 import { BufferAttribute, BufferGeometry, Color, DataTexture, Group, Mesh, NearestFilter, RedFormat, UnsignedByteType, type ShadowMaterial } from 'three'
 import { ROCK } from '../assets/palette'
-import { cellShape, DECK_EDGE, GROUND_CELL, LEVEL, type Ground } from '../sim/ground'
+import { cellShape, DECK_EDGE, GROUND_CELL, LEVEL, siteX, siteZ, type Corner, type Ground } from '../sim/ground'
 import { makeGroundSample, type Track } from '../sim/track'
 import { matte } from './materials'
 import { wetUniform } from './roadSurface'
@@ -57,18 +57,33 @@ export function buildGroundView(track: Track): Group | null {
   const g = makeGroundSample()
   const c = new Color()
 
-  /** Where a rock corner sits at height y: on the outline at whole levels, wandering between them. */
+  /** Where a corner sits at height y: between where it is at the heights that meet there. */
   const out = [0, 0]
-  const rough = (x: number, z: number, y: number) => {
+  const lean = (k: Corner, y: number) => {
+    let n = 1
+    while (n < k.h.length - 1 && y > k.h[n]) n++
+    if (k.h.length < 2) n = 0
+    const m = Math.max(0, n - 1)
+    const t = Math.max(0, Math.min(1, (y - k.h[m]) / (k.h[n] - k.h[m] || 1)))
+    ;[out[0], out[1]] = ground.toWorld(k.x[m] + (k.x[n] - k.x[m]) * t, k.z[m] + (k.z[n] - k.z[m]) * t)
+  }
+  /** The same for rock, which also wanders between whole levels. */
+  const rough = (k: Corner, y: number) => {
+    lean(k, y)
+    const [x, z] = out
     const f = Math.abs(Math.sin((y / LEVEL) * Math.PI)) * ROUGH
     out[0] = x + Math.sin(x * 1.31 + z * 0.77 + y * 2.1) * f
     out[1] = z + Math.sin(z * 1.17 - x * 0.83 + y * 1.7) * f
   }
 
-  /** A cut side from (ax, az) to (bx, bz), facing right of that direction. `grass`: turf hangs over its top. */
-  const wall = (b: Builder, ax: number, az: number, bx: number, bz: number, hiA: number, hiB: number, loA: number, loB: number, grass: boolean, shade: number) => {
+  /** A cut side from corner A to corner B, facing right of that direction. `grass`: turf hangs over its top. */
+  const wall = (b: Builder, A: Corner, B: Corner, hiA: number, hiB: number, loA: number, loB: number, grass: boolean, shade: number) => {
     let ya = hiA
     let yb = hiB
+    lean(A, hiA)
+    const [ax, az] = out
+    lean(B, hiB)
+    const [bx, bz] = out
     let pax = ax
     let paz = az
     let pbx = bx
@@ -76,15 +91,11 @@ export function buildGroundView(track: Track): Group | null {
     const quad = (na: number, nb: number, col: Color, sh: number, soft: number, straight: boolean) => {
       na = Math.max(na, loA)
       nb = Math.max(nb, loB)
-      if (straight) {
-        out[0] = ax
-        out[1] = az
-      } else rough(ax, az, na)
+      if (straight) lean(A, na)
+      else rough(A, na)
       const [nax, naz] = out
-      if (straight) {
-        out[0] = bx
-        out[1] = bz
-      } else rough(bx, bz, nb)
+      if (straight) lean(B, nb)
+      else rough(B, nb)
       const [nbx, nbz] = out
       b.tri(pax, ya, paz, nbx, nb, nbz, nax, na, naz, col, sh, soft)
       b.tri(pax, ya, paz, pbx, yb, pbz, nbx, nb, nbz, col, sh * 1.03, soft)
@@ -121,22 +132,38 @@ export function buildGroundView(track: Track): Group | null {
     const y = level * LEVEL
     const xz: number[] = []
     for (let k = 0; k < n; k++) xz.push(...ground.toWorld(pts[k * 2], pts[k * 2 + 1]))
+    const corners = nb.map((_, k) => ground.corner(i, j, k))
+    // The flat part: corners where they sit at this cell's height.
+    const top: number[] = []
+    let sloped = false
+    for (let k = 0; k < n; k++) {
+      lean(corners[k], y)
+      top.push(...out)
+      if (Math.abs(out[0] - xz[k * 2]) + Math.abs(out[1] - xz[k * 2 + 1]) > 0.01) sloped = true
+    }
     // Higher ground is a touch lighter, so steps read from above too.
     const shade = (1 + 0.035 * Math.max(-5, Math.min(5, level))) * (0.97 + 0.06 * scatter(i, j))
-    for (let k = 1; k < n - 1; k++) b.tri(xz[0], y, xz[1], xz[k * 2 + 2], y, xz[k * 2 + 3], xz[k * 2], y, xz[k * 2 + 1], GRASS, shade, 1)
+    if (sloped) {
+      // It can have dents, so fan it out from the cell's own point, which always sees every corner.
+      const [sx, sz] = ground.toWorld(siteX(i, j), siteZ(i, j))
+      for (let k = 0; k < n; k++) {
+        const m = (k + 1) % n
+        b.tri(sx, y, sz, top[m * 2], y, top[m * 2 + 1], top[k * 2], y, top[k * 2 + 1], GRASS, shade, 1)
+      }
+    } else for (let k = 1; k < n - 1; k++) b.tri(xz[0], y, xz[1], xz[k * 2 + 2], y, xz[k * 2 + 3], xz[k * 2], y, xz[k * 2 + 1], GRASS, shade, 1)
     for (let k = 0; k < n; k++) {
       const m = (k + 1) % n
       const [ax, az, bx, bz] = [xz[k * 2], xz[k * 2 + 1], xz[m * 2], xz[m * 2 + 1]]
       const other = ground.levelOf(i + nb[k][0], j + nb[k][1])
       if (other !== null) {
-        if (other < level) wall(b, ax, az, bx, bz, y, y, other * LEVEL, other * LEVEL, true, shade)
+        if (other < level) wall(b, corners[k], corners[m], y, y, other * LEVEL, other * LEVEL, true, shade)
         continue
       }
       // Beside unshaped ground: this cell's own side, or the bank of a valley.
       const ha = plain(ax, az)
       const hb = plain(bx, bz)
-      if (ha < y - 0.02 || hb < y - 0.02) wall(b, ax, az, bx, bz, y, y, Math.min(ha, y), Math.min(hb, y), true, shade)
-      if (ha > y + 0.02 || hb > y + 0.02) wall(b, bx, bz, ax, az, Math.max(hb, y), Math.max(ha, y), y, y, false, shade)
+      if (ha < y - 0.02 || hb < y - 0.02) wall(b, corners[k], corners[m], y, y, Math.min(ha, y), Math.min(hb, y), true, shade)
+      if (ha > y + 0.02 || hb > y + 0.02) wall(b, corners[m], corners[k], Math.max(hb, y), Math.max(ha, y), y, y, false, shade)
     }
   })
 

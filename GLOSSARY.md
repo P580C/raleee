@@ -21,7 +21,7 @@ The endless pure-white landscape beside the road, or grass where there is **Shap
 _Avoid_: Grass, verge
 
 **Shaped ground**:
-**Off-road** lifted or pushed into flat steps in the editor, with cut red rock sides and grass tops. Rock sides stop a car like **Scenery**; an edge is a drop. It never moves or narrows the **Road**, which can run above a valley.
+**Off-road** lifted or pushed into flat steps in the editor, with cut red rock sides (some sheer, some sloping) and grass tops. Rock sides stop a car like **Scenery**; an edge is a drop. It never moves or narrows the **Road**, which can run above a valley.
 _Avoid_: Terrain, mound, slope
 
 **Scenery**:

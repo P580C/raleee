@@ -238,7 +238,7 @@ function collideObstacles(s: CarState, track: Track): void {
     }
     // Rock sides of shaped ground: any cell standing higher than the car can climb.
     if (ground) {
-      const n = ground.wallsNear(s.x + fx * off, s.z + fz * off, T.carRadius, s.y, walls)
+      const n = ground.wallsNear(s.x + fx * off, s.z + fz * off, T.carRadius, s.y, ground.cellAt(s.x, s.z), walls)
       for (let i = 0; i < n; i++) bounceOff(s, walls[i], fx, fz, off)
     }
   }
@@ -519,9 +519,10 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
   s.onIsland = centerQ.onIsland
   const ground = track.ground
   s.belowRoad = 0
+  let onShaped = false
   if (ground) {
     const road = centerQ.height
-    ground.under(s.x, s.z, s.y, centerQ)
+    onShaped = ground.under(s.x, s.z, s.y, centerQ)
     s.belowRoad = road - centerQ.height
   }
   const groundC = centerQ.onIsland ? centerQ.height : -Infinity
@@ -592,7 +593,8 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
   const wasGrounded = s.grounded
   let groundVy = groundC > -Infinity && s.groundY > -Infinity ? (groundC - s.groundY) / dt : 0
   // Over the edge of a step the ground is somewhere else, not moving.
-  if (ground && Math.abs(groundC - s.groundY) > 0.5) groundVy = 0
+  // Nor is a rise on shaped ground, or one steeper than any Road ramp: rock never throws a car up.
+  if (ground && (Math.abs(groundC - s.groundY) > 0.5 || groundVy > (onShaped ? 0 : 0.3) * Math.hypot(s.vx, s.vz))) groundVy = 0
   s.groundY = groundC
   s.vy -= T.gravity * dt
   s.y += s.vy * dt

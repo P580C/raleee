@@ -171,6 +171,68 @@ describe('shaping the ground', () => {
   })
 })
 
+describe('sloping rock sides', () => {
+  const d = brush(brush(brush(stage('S S S S S S S S S S'), 'lift', 50, 160, 40, 2), 'lift', 55, 160, 20, 2), 'push', -45, 160, 40, 3)
+  const t = build(d)
+
+  it('some lean and some stand straight; cells that meet at a corner agree where it is', () => {
+    let sheer = 0
+    let sloped = 0
+    const seen = new Map<string, string>()
+    t.ground!.forEach((i, j, level) => {
+      const { pts, nb } = cellShape(i, j)
+      const p: number[] = []
+      for (let k = 0; k < nb.length; k++) {
+        const c = t.ground!.corner(i, j, k)
+        const m = c.h.indexOf(level * LEVEL)
+        p.push(c.x[m], c.z[m])
+        const at = `${pts[k * 2].toFixed(4)} ${pts[k * 2 + 1].toFixed(4)}`
+        const is = [...c.h, ...c.x, ...c.z].map((v) => v.toFixed(3)).join()
+        expect(seen.get(at) ?? is).toBe(is)
+        seen.set(at, is)
+        if (c.h.length < 2) continue
+        const moved = Math.hypot(c.x[0] - c.x.at(-1)!, c.z[0] - c.z.at(-1)!)
+        if (moved < 0.2) sheer++
+        else if (moved > 0.8) sloped++
+      }
+      // The flat part never folds over itself: every side still turns the same way round the cell's point.
+      const [x, z] = [siteX(i, j), siteZ(i, j)]
+      for (let k = 0; k < nb.length; k++) {
+        const m = (k + 1) % nb.length
+        expect((p[k * 2] - x) * (p[m * 2 + 1] - z) - (p[m * 2] - x) * (p[k * 2 + 1] - z)).toBeGreaterThan(-1e-6)
+      }
+    })
+    expect(sheer).toBeGreaterThan(20)
+    expect(sloped).toBeGreaterThan(20)
+  })
+
+  it('no car climbs a slope, up a hill or out of a valley', () => {
+    for (let z = 125; z <= 195; z += 4) {
+      const up = car(t, 0, z, Math.PI / 2, 14)
+      drive(t, up, go, 3, () => expect(up.y).toBeLessThan(0.3))
+      const floor = car(t, -28, z, -Math.PI / 4, 0)
+      expect(floor.y).toBeCloseTo(-3 * LEVEL, 3)
+      drive(t, floor, go, 4, () => expect(floor.y).toBeLessThan(-3 * LEVEL + 1.3))
+    }
+  })
+
+  it('a car driven slowly off a sloping edge comes down it', () => {
+    for (let z = 140; z <= 180; z += 4) {
+      const s = car(t, 40, z, -Math.PI / 2, 9)
+      expect(s.y).toBeGreaterThan(4)
+      let y = s.y
+      drive(t, s, { ...go, throttle: 0.4 }, 4, () => {
+        // Never thrown up, nor lifted by more than a kerb where two slopes meet.
+        expect(s.vy).toBeLessThan(0.5)
+        expect(s.y).toBeLessThan(y + 0.6)
+        y = s.y
+      })
+      expect(s.y).toBeLessThan(0.1)
+      expect(Number.isFinite(s.x + s.z + s.yawRate)).toBe(true)
+    }
+  })
+})
+
 describe('driving on shaped ground', () => {
   const long = stage('S S S S S S S S S S S S')
 
