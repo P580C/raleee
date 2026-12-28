@@ -1,6 +1,6 @@
 /** Catalogue assets as three.js objects: one mesh each, all sharing one material. */
 import { BufferAttribute, BufferGeometry, DirectionalLight, HemisphereLight, Mesh, OrthographicCamera, Scene, WebGLRenderer } from 'three'
-import type { Asset } from '../assets/catalogue'
+import type { Asset, PlaceableAsset } from '../assets/catalogue'
 import { matte } from './materials'
 
 /** Every asset's material: matte, coloured per face. */
@@ -16,6 +16,18 @@ export function assetGeometry(a: Asset): BufferGeometry {
 
 export function assetMesh(a: Asset): Mesh {
   const m = new Mesh(assetGeometry(a), ASSET_MATERIAL)
+  m.castShadow = true
+  m.receiveShadow = true
+  return m
+}
+
+const shared = new Map<string, BufferGeometry>()
+
+/** One copy of a catalogue asset, sharing its geometry with every other copy (so don't dispose it). */
+export function catalogueMesh(a: PlaceableAsset): Mesh {
+  let g = shared.get(a.entry.id)
+  if (!g) shared.set(a.entry.id, (g = assetGeometry(a)))
+  const m = new Mesh(g, ASSET_MATERIAL)
   m.castShadow = true
   m.receiveShadow = true
   return m

@@ -46,6 +46,25 @@ export function buildAsset(e: Pick<AssetEntry, 'recipe' | 'seed' | 'settings'>):
   return { group: r.group, sits: r.sits, ...kit.finish(r.centred) }
 }
 
+export interface PlaceableAsset extends Asset {
+  entry: AssetEntry
+  /** Footprint radius (m), for picking and spacing. */
+  radius: number
+}
+
+const built = new Map<string, PlaceableAsset>()
+
+/** A catalogue asset, built once and shared. Undefined for an id no longer in the catalogue (a LEGO Mound). */
+export function assetById(id: string): PlaceableAsset | undefined {
+  let a = built.get(id)
+  const entry = a ? undefined : CATALOGUE.find((e) => e.id === id)
+  if (entry) {
+    const asset = buildAsset(entry)
+    built.set(id, (a = { ...asset, entry, radius: Math.hypot(asset.size[0], asset.size[2]) / 2 }))
+  }
+  return a
+}
+
 /** What stops an entry from shipping, in plain words. Empty = good. */
 export function assetProblems(e: Pick<AssetEntry, 'recipe' | 'seed' | 'settings'>): string[] {
   const r = RECIPES[e.recipe]

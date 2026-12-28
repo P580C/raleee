@@ -37,6 +37,8 @@ const NIGHT_END = 0.9
 const SAVE_EVERY = 250
 /** Overlap test: nearest two stretches of Road may come (m between centrelines, squared below). */
 const CLEARANCE = ROAD.width + 6
+/** Chunks that must be laid beyond one before its Scenery is planted, so none ends up on the Road. */
+export const CHUNKS_KNOWN_AHEAD = 3
 
 export interface RoadChunk {
   id: number

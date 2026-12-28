@@ -35,7 +35,7 @@ export interface PieceTrackData {
   pieces: Piece[]
   /** Scenery placed in the editor. */
   scenery?: SceneryItem[]
-  /** Scatter the test mounds along the road (default true). */
+  /** Plant rocks and trees along the Road (default true). */
   autoScenery?: boolean
 }
 

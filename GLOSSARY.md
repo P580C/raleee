@@ -21,7 +21,7 @@ The endless pure-white landscape beside the road. You can drive on it, but more 
 _Avoid_: Grass, verge
 
 **Scenery**:
-Any model placed beside the **Road** in the editor: **Islands**, signs, props. All of it is solid.
+Any asset beside the **Road**, placed in the editor or planted automatically: rocks, trees, buildings, **Islands**, signs, props. Its solid parts stop a car; a tree's is only its trunk.
 
 **Island**:
 A piece of **Scenery** made of themed terrain, there for visual interest. Cars collide with it. It never overlaps the **Road**. Some sit right against the **Road**, many further out in the **Off-road**. Placed, moved and turned in the editor, never scaled.

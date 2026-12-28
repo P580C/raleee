@@ -10,7 +10,7 @@
  * is moving to the right of where its nose points.
  */
 import { inPuddle } from './puddles'
-import { circleVsObstacle, contact, type Obstacle } from './obstacles'
+import { circleVsObstacle, contact, obstaclesNear, type Obstacle } from './obstacles'
 import { tuning as T } from '../tuning'
 import { clamp, moveTowards, smoothstep, wrapAngle } from './math'
 import { makeGroundSample, Track } from './track'
@@ -222,7 +222,9 @@ export class CarState {
  * centreline, and each contact applies an impulse at the contact point (restitution plus friction), so
  * glancing and off-centre hits spin it. Arcade rigid body: unit mass, yaw inertia = radius of gyration².
  */
-function collideObstacles(s: CarState, obstacles: Obstacle[]): void {
+function collideObstacles(s: CarState, all: readonly Obstacle[]): void {
+  const obstacles = obstaclesNear(all, s.x, s.z)
+  if (!obstacles.length) return
   const fx = Math.sin(s.heading)
   const fz = Math.cos(s.heading)
   const k2 = T.carGyration * T.carGyration
