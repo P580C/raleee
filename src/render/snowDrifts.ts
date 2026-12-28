@@ -2,11 +2,12 @@
  * Snow banked along both road edges: a low-poly white drift that hides the edge line and the road's
  * sharp edge, with a ragged inner edge that creeps a random distance onto the tarmac (more in some
  * places, tongues of snow here and there). Built once per Stage the first time it snows there; in Free
- * Roam, per chunk of Road as it's laid, as deep as the snow will be there. Roundabouts are left clear.
+ * Roam, per chunk of Road as it's laid, as deep as the snow will be there. A roundabout gets a lumpy cap of
+ * snow over its middle, spilling raggedly past the kerb.
  * Seeded, and noise follows distance along the Road, so the same Road always gets the same drifts.
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Mesh } from 'three'
-import type { Track } from '../sim/track'
+import type { Junction, Track } from '../sim/track'
 import { matte } from './materials'
 
 /** Road edge line width (m): matches trackView's EDGE_W. */
@@ -127,6 +128,7 @@ export function buildSnowDrifts(track: Track, opts: SnowDriftOptions = {}): Mesh
       have = true
     }
   }
+  for (const j of track.junctions) snowCap(j, seed, pos)
   if (!pos.length) return null
 
   const geo = new BufferGeometry()
@@ -138,4 +140,31 @@ export function buildSnowDrifts(track: Track, opts: SnowDriftOptions = {}): Mesh
   mesh.receiveShadow = true
   mesh.name = 'snowDrifts'
   return mesh
+}
+
+/** Snow over a roundabout's middle: rings of low-poly lumps, the last one ragged on the road round it. */
+function snowCap(j: Junction, seed: number, pos: number[]): void {
+  const SEG = 32
+  const sd = seed ^ Math.round(j.x * 31 + j.z * 17)
+  // Each ring: radius, height above the road, and how far a vertex may stray in and out, and up.
+  const rings = [
+    [j.rIn * 0.36, 0.95, 0.8, 0.3],
+    [j.rIn * 0.7, 0.75, 0.9, 0.3],
+    [j.rIn - 0.5, 0.52, 0.3, 0.12],
+    [j.rIn + 0.75, 0.05, 0.6, 0],
+  ]
+  const at = (q: number, k: number): number[] => {
+    const [r, h, dr, dh] = rings[q]
+    const key = q * SEG + (k % SEG)
+    const a = ((k % SEG) / SEG) * Math.PI * 2
+    const rr = r + (hash(sd, key) - 0.5) * 2 * dr
+    return [j.x + Math.cos(a) * rr, j.e + h + (hash(sd + 1, key) - 0.5) * 2 * dh, j.z + Math.sin(a) * rr]
+  }
+  for (let k = 0; k < SEG; k++) {
+    pos.push(j.x, j.e + 1.05, j.z, ...at(0, k + 1), ...at(0, k))
+    for (let q = 0; q < rings.length - 1; q++) {
+      const [a, b, c, d] = [at(q, k), at(q, k + 1), at(q + 1, k + 1), at(q + 1, k)]
+      pos.push(...a, ...b, ...c, ...a, ...c, ...d)
+    }
+  }
 }

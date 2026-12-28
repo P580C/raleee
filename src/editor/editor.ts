@@ -1,35 +1,40 @@
 /**
- * Stage editor, seen through the game's own isometric camera. Two tabs:
+ * Stage editor, seen through the game's own isometric camera. A toolbar picks what dragging does:
  *
- * TRACK: lay slot-car style pieces end to end. Tap a piece in the grid to add it after the selected piece
- * (the arrow shows where it goes). Tap the road to select a piece, then change its surface or level, FLIP
- * it, or delete it.
+ * DRAW: drag a line and the Road follows it (src/sim/drawRoad.ts picks the pieces), on from the arrow or from
+ * where you start on the Road, replacing what came after. Tap the Road to move the arrow.
  *
- * SCENERY: place assets from the catalogue (src/assets/catalogue.json). Tap one to drop it in the middle of the view;
- * tap a placed model to select it, drag it to move it, rotate, duplicate or delete it.
+ * ELEVATION: drag the Road up or down a level at a time; the Road either side becomes ramps.
+ * SURFACE: paint tarmac, dirt or sand along the Road.
+ * ROUNDABOUT: press on the Road to see one there, slide it along, let go to place it. Tap one to take it away
+ * (all three in src/sim/roadEdit.ts).
  *
- * Drag empty ground to pan, pinch or scroll to zoom. Every change is saved to the player's stages at once.
+ * SCENERY: place assets from the catalogue (src/assets/catalogue.json). Tap one to drop it in the middle of the view; tap a
+ * placed model to select it, drag it to move it, rotate, duplicate or delete it.
+ *
+ * Dragging anything else, or with no tool picked, pans; so do two fingers and the right mouse button. Pinch or
+ * scroll to zoom. The Road is still a list of pieces, but the player never sees them. Every change is saved to
+ * the player's stages at once.
  */
-import { ConeGeometry, Group, LineBasicMaterial, LineLoop, Mesh, MeshBasicMaterial, Plane, Raycaster, Vector2, Vector3, type Scene, BufferGeometry, Float32BufferAttribute } from 'three'
+import { ConeGeometry, Group, Line, LineBasicMaterial, LineLoop, Mesh, MeshBasicMaterial, Plane, Raycaster, Vector2, Vector3, type Scene, BufferGeometry, Float32BufferAttribute } from 'three'
 import type { CameraRig } from '../render/cameraRig'
 import { SCREEN_UP } from '../render/cameraRig'
 import type { Lighting } from '../render/lighting'
 import { assetById, CATALOGUE } from '../assets/catalogue'
 import { assetThumb, catalogueMesh } from '../render/assetMesh'
 import { buildRoadOverlay, buildTrackView, disposeGroup } from '../render/trackView'
+import { drawRoad, type DrawnRoad } from '../sim/drawRoad'
 import {
   findOverlaps,
   layoutPieces,
   LEVEL,
-  pieceAt,
   PIECES,
   piecesToTrackData,
   type Piece,
-  type PieceKind,
   type PieceLayout,
   type PieceTrackData,
-  type Turn,
 } from '../sim/pieces'
+import { jointHeights, liftRoad, paintRoad, pieceNear, removeRoundabout, stampRoundabout, type Stamp } from '../sim/roadEdit'
 import { makeGroundSample, roadSurface, SURFACES, Track, type SceneryItem, type SurfaceName } from '../sim/track'
 import { deleteUserTrack, findTrack, isPieceTrack, listTracks, saveUserTrack } from '../tracks/registry'
 import { escapeHtml } from '../ui/menu'
@@ -49,53 +54,48 @@ const ISO = Math.SQRT1_2
 const SIN_PITCH = Math.sin((35 * Math.PI) / 180)
 const SEL_COLOR = '#efe27c'
 const BAD_COLOR = '#e0563f'
+/** The Road that a drawn line will become, and the line itself. */
+const DRAW_COLOR = '#53555e'
+const LINE_COLOR = '#e0563f'
 /** Snap steps for scenery: position (m) and turn (degrees). */
 const SNAP_POS = 1
 const SNAP_ROT = 15
 
-/** Every piece the grid offers, each turn its own button. */
-const PALETTE: { k: PieceKind; t?: Turn; label: string }[] = [
-  { k: 'straight', label: 'Straight' },
-  { k: 'bend45', t: 'L', label: '45° left' },
-  { k: 'bend45', t: 'R', label: '45° right' },
-  { k: 'bend90', t: 'L', label: '90° left' },
-  { k: 'bend90', t: 'R', label: '90° right' },
-  { k: 'roundabout', t: 'L', label: 'Rbt left' },
-  { k: 'large90', t: 'L', label: 'Wide left' },
-  { k: 'large90', t: 'R', label: 'Wide right' },
-  { k: 'small90', t: 'L', label: 'Tight left' },
-  { k: 'small90', t: 'R', label: 'Tight right' },
-  { k: 'roundabout', t: 'S', label: 'Rbt ahead' },
-  { k: 'roundabout', t: 'R', label: 'Rbt right' },
+/** The toolbar. With no tool picked, dragging moves the view. */
+type Tool = 'draw' | 'lift' | 'paint' | 'stamp' | 'scenery'
+const TOOLS: { id: Tool; label: string }[] = [
+  { id: 'draw', label: 'DRAW' },
+  { id: 'lift', label: 'ELEVATION' },
+  { id: 'paint', label: 'SURFACE' },
+  { id: 'stamp', label: 'ROUNDABOUT' },
+  { id: 'scenery', label: 'SCENERY' },
 ]
-
-/** Grid icon: the piece's centreline seen from above, entering from the bottom. */
-function pieceIcon(kind: PieceKind, turn: Turn): string {
-  const spec = PIECES[kind]
-  let d: string
-  if (kind === 'roundabout') {
-    const exit = turn === 'L' ? 'M12 20 L1 20' : turn === 'R' ? 'M32 20 L43 20' : 'M22 10 L22 1'
-    d = `M22 43 L22 30 M32 20 A10 10 0 1 0 12 20 A10 10 0 1 0 32 20 ${exit}`
-  } else if (spec.angle === 0) d = 'M22 40 L22 6'
-  else {
-    const r = kind === 'small90' ? 11 : kind === 'bend90' ? 19 : 27
-    const th = (spec.angle * Math.PI) / 180
-    const s = turn === 'L' ? 1 : -1
-    const x0 = 22 + s * (spec.angle === 90 ? r / 2 : 6)
-    const y0 = 40
-    const x1 = x0 - s * r * (1 - Math.cos(th))
-    const y1 = y0 - r * Math.sin(th)
-    d = `M${x0} ${y0} A${r} ${r} 0 0 ${turn === 'L' ? 0 : 1} ${x1.toFixed(1)} ${y1.toFixed(1)}`
-  }
-  return `<svg viewBox="0 0 44 44" aria-hidden="true"><path d="${d}" fill="none" stroke="#fff" stroke-width="11" stroke-linecap="butt"/><path d="${d}" fill="none" stroke="#53555e" stroke-width="7"/></svg>`
-}
+/** Elevation: how many pieces either side rise with the one you drag. */
+const SPREADS = [
+  { n: 0, label: 'NARROW' },
+  { n: 1, label: 'MEDIUM' },
+  { n: 3, label: 'WIDE' },
+]
+/** Surface brush: how far it paints either side of the pointer, along the Road (m). */
+const BRUSH = 6
+/** Screen pixels per level when dragging the Road up, at least (zoomed out, a level is only a few). */
+const MIN_LEVEL_PX = 14
+const COS_PITCH = Math.cos((35 * Math.PI) / 180)
+const UP_COLOR = '#f0b429'
+const DOWN_COLOR = '#4f8fd9'
 
 /** Resolve inherited surfaces so every piece carries its own (editing one piece then changes only it). */
 function explicitSurfaces(pieces: Piece[]): Piece[] {
   let cur: SurfaceName = 'tarmac'
   return pieces.map((p) => {
     cur = roadSurface(p.surface) ?? cur
-    return { ...p, surface: cur }
+    const out: Piece = { ...p, surface: cur }
+    delete out.paint
+    if (Array.isArray(p.paint) && p.paint.length && p.k !== 'roundabout') {
+      out.paint = p.paint.map((x) => roadSurface(x) ?? cur)
+      cur = out.paint[out.paint.length - 1]
+    }
+    return out
   })
 }
 
@@ -106,8 +106,6 @@ function newStageName(): string {
 
 const snap = (v: number, step: number) => Math.round(v / step) * step
 const wrapDeg = (d: number) => ((d % 360) + 360) % 360
-
-type Tab = 'track' | 'scenery'
 
 export class Editor {
   readonly focus = new Vector3()
@@ -124,7 +122,7 @@ export class Editor {
   private readonly ring: LineLoop
   private data: PieceTrackData = { format: 'pieces', name: '', heading: 225, pieces: [] }
   private id: string | null = null
-  private tab: Tab = 'track'
+  private tool: Tool | null = 'draw'
   private sel = -1
   private surface: SurfaceName = 'tarmac'
   private track: Track | null = null
@@ -139,6 +137,34 @@ export class Editor {
   private snapOn = true
   private itemObjs: Group[] = []
   private drag: { idx: number; ox: number; oz: number; moved: boolean } | null = null
+  // Drawing
+  private spread = 1
+  /** Painting or lifting under way: the Stage as it was, and what the pointer has hold of. */
+  private edit:
+    | { kind: 'paint'; before: string; s: number; changed: boolean }
+    | { kind: 'lift'; before: string; pieces: string; piece: number; y: number; levels: number }
+    | {
+        kind: 'stamp'
+        before: string
+        /** The Stage without the new roundabout: the pointer is followed along this Road, which stays still. */
+        data: PieceTrackData
+        layout: PieceLayout
+        track: Track
+        /** Where the pointer is along it (null: off the Road, so nothing is placed). */
+        s: number | null
+        /** Taking one away instead of placing one. */
+        remove: boolean
+        stamp: Stamp | null
+      }
+    | null = null
+  /** The Road has changed under the pointer and needs drawing again. */
+  private stale = false
+  private nextDraw = 0
+  /** The line being drawn: x, z pairs on the ground, the Stage as it was, and the pieces it makes so far. */
+  private stroke: { line: number[]; before: string; kept: number[][]; road: DrawnRoad | null; dirty: boolean; nextAt: number } | null = null
+  private readonly preview = new Group()
+  /** The pointer using a tool on the Road (-1: none, dragging pans). */
+  private penId = -1
   // Pointer
   private readonly ptrs = new Map<number, { x: number; y: number; sx: number; sy: number }>()
   private pinch = 0
@@ -171,10 +197,9 @@ export class Editor {
       </div>
       <div class="ed-bottom">
         <div class="ed-tabs">
-          <button data-a="tab" data-v="track">TRACK</button>
-          <button data-a="tab" data-v="scenery">SCENERY</button>
-          <div class="ed-info"></div>
+          ${TOOLS.map((t) => `<button data-a="tool" data-v="${t.id}">${t.label}</button>`).join('')}
         </div>
+        <div class="ed-info"></div>
         <div class="ed-attrs"></div>
         <div class="ed-grid"></div>
       </div>`
@@ -192,6 +217,7 @@ export class Editor {
       if (b && !b.disabled) this.action(b.dataset.a!, b.dataset.v)
     })
     this.nameEl.addEventListener('input', () => {
+      this.cancelStroke()
       this.data.name = this.nameEl.value.trim() || 'Untitled'
       this.persist()
     })
@@ -223,10 +249,15 @@ export class Editor {
     )
     window.addEventListener('keydown', (e) => {
       if (!this.active || e.target instanceof HTMLInputElement) return
+      if (this.stroke || this.edit) {
+        // Mid-drag, Escape drops the change and nothing else may touch the Stage.
+        if (e.key === 'Escape') this.cancelStroke()
+        return
+      }
       if ((e.key === 'z' || e.key === 'Z') && (e.metaKey || e.ctrlKey)) this.action('undo')
       else if (e.key === 'Delete' || e.key === 'Backspace') this.action('del')
-      else if (this.tab === 'scenery' && (e.key === 'q' || e.key === 'Q')) this.action('turn', '-1')
-      else if (this.tab === 'scenery' && (e.key === 'e' || e.key === 'E')) this.action('turn', '1')
+      else if (this.tool === 'scenery' && (e.key === 'q' || e.key === 'Q')) this.action('turn', '-1')
+      else if (this.tool === 'scenery' && (e.key === 'e' || e.key === 'E')) this.action('turn', '1')
     })
   }
 
@@ -254,6 +285,7 @@ export class Editor {
     this.scSel = -1
     this.surface = roadSurface(this.data.pieces.at(-1)?.surface) ?? 'tarmac'
     this.undoStack = []
+    this.tool = 'draw'
     this.nameEl.value = this.data.name
     this.active = true
     this.el.style.display = ''
@@ -269,8 +301,10 @@ export class Editor {
   }
 
   close(): void {
+    this.cancelStroke()
     this.active = false
     this.drag = null
+    this.ptrs.clear()
     this.el.style.display = 'none'
     this.host.scene.remove(this.group, this.sceneryGroup)
     this.clearGroup()
@@ -291,6 +325,7 @@ export class Editor {
       cam.updateProjectionMatrix()
     }
     this.host.rig.snap(this.focus.x, this.focus.y, this.focus.z)
+    this.updatePreview()
   }
 
   // ── Editing ──────────────────────────────────────────
@@ -299,16 +334,15 @@ export class Editor {
     return (this.data.scenery ??= [])
   }
 
-  private get selPiece(): Piece | null {
-    return this.data.pieces[this.sel] ?? null
-  }
-
   private get selItem(): SceneryItem | null {
     return this.items[this.scSel] ?? null
   }
 
   private action(a: string, v?: string): void {
+    // A button pressed with another finger mid-stroke: the stroke is off.
+    this.cancelStroke()
     switch (a) {
+
       case 'back':
         this.host.exit(this.id)
         return
@@ -320,67 +354,29 @@ export class Editor {
         this.persist()
         this.host.test(this.id!)
         return
-      case 'tab':
-        this.tab = v as Tab
+      case 'tool':
+        // Tapping the tool in use puts it down.
+        this.tool = this.tool === v ? null : (v as Tool)
         this.drag = null
         this.rebuild()
         return
-      case 'piece': {
-        const [kind, t] = v!.split(':') as [PieceKind, Turn | '']
-        this.change(() => {
-          const p: Piece = { k: kind, surface: this.surface }
-          if (t) p.t = t
-          this.data.pieces.splice(this.sel + 1, 0, p)
-          this.sel++
-        })
+      case 'spread':
+        this.spread = Number(v)
+        this.renderBar()
         return
-      }
-      case 'flip': {
-        const p = this.selPiece
-        if (!p || !p.t) {
-          this.flash('Select a bend or roundabout to flip it')
-          return
-        }
-        this.change(() => {
-          if (p.k === 'roundabout') p.t = p.t === 'L' ? 'S' : p.t === 'S' ? 'R' : 'L'
-          else p.t = p.t === 'L' ? 'R' : 'L'
-        })
+      case 'trim':
+        if (this.sel >= this.data.pieces.length - 1) return
+        this.change(() => (this.data.pieces = this.data.pieces.slice(0, this.sel + 1)))
         return
-      }
       case 'surface':
         this.surface = v as SurfaceName
-        if (this.selPiece) this.change(() => (this.selPiece!.surface = this.surface))
-        else this.renderBar()
-        return
-      case 'level':
-        if (!this.selPiece) {
-          this.flash('Select a piece to ramp it')
-          return
-        }
-        if (this.selPiece.k === 'roundabout') {
-          this.flash('Roundabouts stay level')
-          return
-        }
-        this.change(() => {
-          const rise = Number(v) * LEVEL
-          if (rise) this.selPiece!.rise = rise
-          else delete this.selPiece!.rise
-        })
+        this.renderBar()
         return
       case 'del':
-        if (this.tab === 'scenery') {
-          if (this.scSel < 0) return
-          this.change(() => {
-            this.items.splice(this.scSel, 1)
-            this.scSel = -1
-          })
-          return
-        }
-        if (this.sel < 0) return
+        if (this.tool !== 'scenery' || this.scSel < 0) return
         this.change(() => {
-          this.data.pieces.splice(this.sel, 1)
-          this.sel = Math.min(this.sel, this.data.pieces.length) - 1
-          if (this.sel < 0 && this.data.pieces.length) this.sel = 0
+          this.items.splice(this.scSel, 1)
+          this.scSel = -1
         })
         return
       case 'place': {
@@ -498,7 +494,11 @@ export class Editor {
 
   /** Snapshot for undo (call before changing anything). */
   private pushUndo(): void {
-    this.undoStack.push(JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel }))
+    this.pushSnapshot(JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel }))
+  }
+
+  private pushSnapshot(s: string): void {
+    this.undoStack.push(s)
     if (this.undoStack.length > 200) this.undoStack.shift()
   }
 
@@ -516,12 +516,232 @@ export class Editor {
     this.id = saveUserTrack(this.id, this.data)
   }
 
+  // ── Drawing the Road ─────────────────────────────────
+
+  /** Start a line at a screen point. The Road after the selected piece makes way for it. */
+  private startStroke(x: number, y: number): void {
+    const before = JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel })
+    // Starting on the Road draws on from there; starting anywhere else, from the arrow.
+    const s = this.roadAt(x, y)
+    if (s !== null) this.sel = this.jointNear(s)
+    this.data.pieces = this.data.pieces.slice(0, this.sel + 1)
+    this.rebuild()
+    const L = this.layout!
+    this.stroke = { line: [], before, kept: [L.leadPts, ...L.piecePts], road: null, dirty: false, nextAt: 0 }
+    this.group.add(this.preview)
+    this.extendStroke(x, y)
+  }
+
+  private extendStroke(x: number, y: number): void {
+    const st = this.stroke
+    if (!st || !this.screenToGround(x, y)) return
+    if (!st.line.length) {
+      // A line begun just short of the arrow would double back to it: skip to where it passes the arrow.
+      const L = this.layout!
+      const at = this.sel >= 0 ? L.ends[this.sel] : L.start
+      const h = (at.deg * Math.PI) / 180
+      const dx = this.hit.x - at.x
+      const dz = this.hit.z - at.z
+      if (Math.hypot(dx, dz) < 60 && dx * Math.sin(h) + dz * Math.cos(h) < 0) return
+    }
+    st.line.push(this.hit.x, this.hit.z)
+    st.dirty = true
+  }
+
+  private fitStroke(): DrawnRoad {
+    const st = this.stroke!
+    const L = this.layout!
+    const start = this.sel >= 0 ? L.ends[this.sel] : L.start
+    return drawRoad(start, st.line, { surface: this.surface, width: this.track!.width, kept: st.kept })
+  }
+
+  /** Per frame while drawing: show the Road the line makes so far. Long lines on slow phones skip frames. */
+  private updatePreview(): void {
+    if (this.stale) this.redrawEdit()
+    const st = this.stroke
+    if (!st || !st.dirty) return
+    const t0 = performance.now()
+    if (t0 < st.nextAt) return
+    st.dirty = false
+    st.road = this.fitStroke()
+    this.clearPreview()
+    const pts: number[] = []
+    const y = (this.sel >= 0 ? this.layout!.ends[this.sel].e : 0) + 0.6
+    for (let i = 0; i < st.line.length; i += 2) pts.push(st.line[i], y, st.line[i + 1])
+    const geo = new BufferGeometry()
+    geo.setAttribute('position', new Float32BufferAttribute(pts, 3))
+    const line = new Line(geo, new LineBasicMaterial({ color: LINE_COLOR, depthTest: false, transparent: true }))
+    line.renderOrder = 6
+    line.frustumCulled = false
+    this.preview.add(line)
+    if (st.road.pieces.length) {
+      const data = { ...this.data, pieces: [...this.data.pieces, ...st.road.pieces] }
+      const lay = layoutPieces(data)
+      const t = new Track(piecesToTrackData(data))
+      const from = this.sampleAt(t, lay.pieceS[this.data.pieces.length])
+      this.preview.add(buildRoadOverlay(t, from, this.sampleAt(t, lay.pieceS.at(-1)!), DRAW_COLOR, 0.8))
+    }
+    const t1 = performance.now()
+    st.nextAt = t1 + (t1 - t0) * 2
+  }
+
+  private clearPreview(): void {
+    for (const c of [...this.preview.children]) {
+      this.preview.remove(c)
+      disposeGroup(c)
+    }
+  }
+
+  /** Put the Stage back as it was before the drag. */
+  private cancelStroke(): void {
+    const st = this.stroke ?? this.edit
+    if (!st) return
+    this.stroke = null
+    this.edit = null
+    this.stale = false
+    this.clearPreview()
+    const was = JSON.parse(st.before) as { data: PieceTrackData; sel: number; scSel: number }
+    this.data = was.data
+    this.sel = was.sel
+    this.rebuild()
+  }
+
+  /** Let go: the Road shown becomes ordinary pieces, as one step to undo. */
+  private endStroke(): void {
+    const st = this.stroke
+    if (!st) return
+    const road = this.fitStroke()
+    if (!road.pieces.length) {
+      this.cancelStroke()
+      this.flash(road.blocked ? "Road can't cross itself" : 'Draw a longer line')
+      return
+    }
+    this.stroke = null
+    this.clearPreview()
+    this.pushSnapshot(st.before)
+    this.data.pieces.push(...road.pieces)
+    this.sel = this.data.pieces.length - 1
+    this.persist()
+    this.rebuild()
+    if (road.blocked) this.flash("Road can't cross itself")
+  }
+
+  // ── Painting and lifting the Road ────────────────────
+
+  /** Distance along the Road under a screen point, or null off the Road. */
+  private roadAt(x: number, y: number): number | null {
+    if (!this.data.pieces.length || !this.screenToGround(x, y) || this.gs.offDist > 4) return null
+    return this.gs.s
+  }
+
+  private startEdit(kind: 'paint' | 'lift', y: number, s: number): void {
+    const before = JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel })
+    if (kind === 'paint') {
+      this.edit = { kind, before, s, changed: false }
+      this.paintTo(s)
+    } else {
+      this.edit = { kind, before, pieces: JSON.stringify(this.data.pieces), piece: pieceNear(this.layout!, this.data.pieces.length, s), y, levels: 0 }
+      this.stale = true
+    }
+  }
+
+  /** Hold a roundabout over the Road under a screen point, or take hold of one already there. */
+  private startStamp(x: number, y: number): boolean {
+    if (!this.data.pieces.length || !this.screenToGround(x, y)) return false
+    const { x: hx, z: hz } = this.hit
+    const layout = this.layout!
+    const ring = layout.junctions.findIndex((j) => Math.hypot(j.x - hx, j.z - hz) < j.ring + this.track!.width)
+    const s = this.roadAt(x, y)
+    if (ring < 0 && s === null) return false
+    const before = JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel })
+    this.edit = { kind: 'stamp', before, data: this.data, layout, track: this.track!, s, remove: ring >= 0, stamp: null }
+    if (ring >= 0) {
+      const at = this.data.pieces.map((p, i) => (p.k === 'roundabout' ? i : -1)).filter((i) => i >= 0)[ring]
+      this.data = { ...this.data, pieces: removeRoundabout(this.data.pieces, at) }
+    }
+    this.stale = true
+    return true
+  }
+
+  /** Work out where the roundabout goes for the pointer's latest position. */
+  private fitStamp(): void {
+    const ed = this.edit
+    if (ed?.kind !== 'stamp' || ed.remove) return
+    ed.stamp = ed.s === null ? null : stampRoundabout(ed.data, ed.layout, ed.track.width, ed.s)
+    this.data = ed.stamp ? { ...ed.data, pieces: ed.stamp.pieces } : ed.data
+  }
+
+  private moveEdit(x: number, y: number): void {
+    const ed = this.edit
+    if (!ed) return
+    if (ed.kind === 'stamp') {
+      if (ed.remove || !this.screenToGround(x, y)) return
+      ed.track.query(this.hit.x, this.hit.z, -1, this.gs)
+      const s = this.gs.offDist > ed.track.width * 1.5 ? null : this.gs.s
+      if (s === ed.s || (s !== null && ed.s !== null && Math.abs(s - ed.s) < 2)) return
+      ed.s = s
+      this.stale = true
+      return
+    }
+    if (ed.kind === 'paint') {
+      const s = this.roadAt(x, y)
+      if (s !== null) this.paintTo(s)
+      return
+    }
+    // The Road follows the pointer up the screen, a whole level at a time.
+    const px = Math.max(MIN_LEVEL_PX, (LEVEL * COS_PITCH) / this.worldPerPx())
+    const want = Math.round((ed.y - y) / px)
+    const pieces = JSON.parse(ed.pieces) as Piece[]
+    const levels = liftRoad(pieces, ed.piece, this.spread, want)
+    if (levels === ed.levels) return
+    ed.levels = levels
+    this.data.pieces = pieces
+    this.stale = true
+  }
+
+  private paintTo(s: number): void {
+    const ed = this.edit
+    if (ed?.kind !== 'paint') return
+    // Fill in between two pointer positions, unless the pointer jumped to another stretch of Road.
+    const from = Math.abs(s - ed.s) < 60 ? ed.s : s
+    ed.s = s
+    if (!paintRoad(this.data.pieces, this.layout!, Math.min(from, s) - BRUSH, Math.max(from, s) + BRUSH, this.surface)) return
+    ed.changed = true
+    this.stale = true
+  }
+
+  /** Per frame at most, and less often where a long Stage takes a while to draw. */
+  private redrawEdit(): void {
+    const t0 = performance.now()
+    if (t0 < this.nextDraw) return
+    this.stale = false
+    this.fitStamp()
+    this.rebuild()
+    const t1 = performance.now()
+    this.nextDraw = t1 + (t1 - t0)
+  }
+
+  private endEdit(): void {
+    const ed = this.edit
+    if (!ed) return
+    if (this.stale) this.fitStamp()
+    this.edit = null
+    this.stale = false
+    if (ed.kind === 'paint' ? ed.changed : ed.kind === 'lift' ? ed.levels !== 0 : ed.remove || ed.stamp) {
+      if (ed.kind === 'stamp') this.sel = this.data.pieces.length - 1
+      this.pushSnapshot(ed.before)
+      this.persist()
+    }
+    this.rebuild()
+    if (ed.kind === 'stamp' && !ed.remove && !ed.stamp && ed.s !== null) this.flash('No room for a roundabout here')
+  }
+
   // ── Drawing ──────────────────────────────────────────
 
   private clearGroup(): void {
     for (const c of [...this.group.children]) {
       this.group.remove(c)
-      if (c !== this.marker && c !== this.ring) disposeGroup(c)
+      if (c !== this.marker && c !== this.ring && c !== this.preview) disposeGroup(c)
     }
   }
 
@@ -534,36 +754,52 @@ export class Editor {
     const view = buildTrackView(this.track)
     this.host.lighting.prepareObject(view)
     this.group.add(view)
-    const idx = (s: number) => {
-      const ps = this.track!.ps
-      let lo = 0
-      let hi = ps.length - 1
-      while (lo < hi) {
-        const m = (lo + hi) >> 1
-        if (ps[m] < s) lo = m + 1
-        else hi = m
-      }
-      return lo
-    }
+    const idx = (s: number) => this.sampleAt(this.track!, s)
     const span = (i: number) => [idx(this.layout!.pieceS[i]), idx(this.layout!.pieceS[i + 1])] as const
     for (const i of this.overlaps) {
       const [a, b] = span(i)
       this.group.add(buildRoadOverlay(this.track, a, b, BAD_COLOR, 0.55))
     }
-    if (this.tab === 'track') {
-      if (this.sel >= 0 && this.sel < this.data.pieces.length) {
-        const [a, b] = span(this.sel)
-        this.group.add(buildRoadOverlay(this.track, a, b, SEL_COLOR, 0.5, 1.12))
-      }
-      // Arrow where the next piece will go.
+    if (this.tool === 'draw') {
+      const n = this.data.pieces.length
+      // Drawing carries on from the arrow: the Road after it is faded, since a new line replaces it.
+      if (this.sel < n - 1) this.group.add(buildRoadOverlay(this.track, idx(this.layout.pieceS[this.sel + 1]), idx(this.layout.pieceS[n]), '#ffffff', 0.55, 1.05))
       const at = this.sel >= 0 ? this.layout.ends[this.sel] : this.layout.start
       const h = (at.deg * Math.PI) / 180
       this.marker.position.set(at.x + Math.sin(h) * 3, at.e + 2, at.z + Math.cos(h) * 3)
       this.marker.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(Math.sin(h), 0, Math.cos(h)))
       this.group.add(this.marker)
+    } else if (this.tool === 'lift') {
+      // Height is hard to see from this camera: tint raised Road amber and lowered Road blue, deeper with height.
+      const hs = jointHeights(this.data.pieces)
+      this.data.pieces.forEach((_, i) => {
+        const mid = (hs[i] + hs[i + 1]) / 2
+        if (!mid) return
+        const [a, b] = span(i)
+        this.group.add(buildRoadOverlay(this.track!, a, b, mid > 0 ? UP_COLOR : DOWN_COLOR, Math.min(0.75, 0.2 + (Math.abs(mid) / LEVEL) * 0.13)))
+      })
+      const ed = this.edit
+      if (ed?.kind === 'lift') {
+        const [a] = span(Math.max(0, ed.piece - this.spread))
+        const [, b] = span(Math.min(this.data.pieces.length - 1, ed.piece + this.spread))
+        this.group.add(buildRoadOverlay(this.track, a, b, SEL_COLOR, 0.45, 1.12))
+      }
     }
     this.rebuildScenery()
     this.renderBar()
+  }
+
+  /** Index of the Track sample at distance s. */
+  private sampleAt(t: Track, s: number): number {
+    const ps = t.ps
+    let lo = 0
+    let hi = ps.length - 1
+    while (lo < hi) {
+      const m = (lo + hi) >> 1
+      if (ps[m] < s) lo = m + 1
+      else hi = m
+    }
+    return lo
   }
 
   /** Placed models as plain meshes (shared geometry), plus the selection ring. */
@@ -595,7 +831,7 @@ export class Editor {
   }
 
   private updateRing(): void {
-    const it = this.tab === 'scenery' ? this.selItem : null
+    const it = this.tool === 'scenery' ? this.selItem : null
     this.ring.visible = !!it
     if (!it) return
     const r = (assetById(it.m)?.radius ?? 4) * 0.9
@@ -604,44 +840,56 @@ export class Editor {
   }
 
   private renderBar(): void {
-    const tabBtn = this.el.querySelectorAll<HTMLButtonElement>('.ed-tabs button')
-    tabBtn.forEach((b) => b.classList.toggle('on', b.dataset.v === this.tab))
-    this.el.classList.toggle('scenery', this.tab === 'scenery')
-    if (this.tab === 'track') this.renderTrackBar()
-    else this.renderSceneryBar()
+    this.el.querySelectorAll<HTMLButtonElement>('.ed-tabs button').forEach((b) => {
+      const on = b.dataset.v === this.tool
+      b.classList.toggle('on', on)
+      b.setAttribute('aria-pressed', String(on))
+    })
+    if (this.tool === 'scenery') this.renderSceneryBar()
+    else this.renderRoadBar()
   }
 
-  private renderTrackBar(): void {
-    const sp = this.selPiece
+  /** Options and hint for the tool in use. */
+  private renderRoadBar(): void {
     this.toolsEl.innerHTML = `
-      <button data-a="undo">UNDO</button>
-      <button data-a="del" ${sp ? '' : 'disabled'}>DELETE</button>
-      <button data-a="flip" ${sp?.t ? '' : 'disabled'}>FLIP ⇄</button>
+      <button data-a="undo" ${this.undoStack.length ? '' : 'disabled'}>UNDO</button>
       <button data-a="fit">FIT</button>
       <button data-a="more">•••</button>`
-    this.gridEl.className = 'ed-grid pieces'
-    this.gridEl.innerHTML = PALETTE.map(
-      (p) => `<button data-a="piece" data-v="${p.k}:${p.t ?? ''}" class="ed-piece">${pieceIcon(p.k, p.t ?? 'L')}<span>${p.label}</span></button>`,
-    ).join('')
-    const surf = roadSurface(sp?.surface) ?? this.surface
-    const rise = sp?.rise ?? 0
-    this.attrsEl.innerHTML =
-      `<div class="ed-chips">${SURFACES.map((s) => `<button data-a="surface" data-v="${s}" class="chip s-${s} ${surf === s ? 'on' : ''}">${s.toUpperCase()}</button>`).join('')}</div>` +
-      `<div class="ed-chips">${[
-        [-1, '▼ DOWN'],
-        [0, 'LEVEL'],
-        [1, '▲ UP'],
-      ]
-        .map(([v, l]) => `<button data-a="level" data-v="${v}" class="chip ${sp && Math.sign(rise) === v ? 'on' : ''}" ${sp && sp.k !== 'roundabout' ? '' : 'disabled'}>${l}</button>`)
-        .join('')}</div>`
+    this.gridEl.className = 'ed-grid'
+    this.gridEl.innerHTML = ''
+    const n = this.data.pieces.length
+    const surfaces = `<div class="ed-chips">${SURFACES.map((s) => `<button data-a="surface" data-v="${s}" class="chip s-${s} ${this.surface === s ? 'on' : ''}">${s.toUpperCase()}</button>`).join('')}</div>`
     const len = this.layout ? this.layout.pieceS.at(-1)! - this.layout.pieceS[0] : 0
-    const exitName = { L: 'exit left', R: 'exit right', S: 'straight on' }
-    const what = sp
-      ? `#${this.sel + 1} ${PIECES[sp.k].label}${sp.t ? ` ${sp.k === 'roundabout' ? exitName[sp.t] : sp.t === 'L' ? 'left' : 'right'}` : ''}`
-      : 'start line'
+    let hint = 'Drag to move the view'
+    if (this.tool === 'draw') {
+      this.attrsEl.innerHTML = surfaces + `<div class="ed-chips"><button data-a="trim" class="chip" ${this.sel < n - 1 ? '' : 'disabled'}>CUT AFTER ARROW</button></div>`
+      hint = this.sel < n - 1 ? 'Draw on from the arrow' : 'Drag to draw the Road'
+    } else if (this.tool === 'paint') {
+      this.attrsEl.innerHTML = surfaces
+      hint = 'Drag along the Road to paint it'
+    } else if (this.tool === 'lift') {
+      this.attrsEl.innerHTML = `<div class="ed-chips">${SPREADS.map((w) => `<button data-a="spread" data-v="${w.n}" class="chip ${this.spread === w.n ? 'on' : ''}">${w.label}</button>`).join('')}</div>`
+      hint = 'Drag the Road up or down'
+      const ed = this.edit
+      if (ed?.kind === 'lift') {
+        const hs = jointHeights(this.data.pieces)
+        const h = (hs[ed.piece] + hs[ed.piece + 1]) / 2
+        hint = `Height ${h > 0 ? '+' : ''}${h.toFixed(1)} m`
+      }
+    } else {
+      this.attrsEl.innerHTML = ''
+      if (this.tool === 'stamp') {
+        const ed = this.edit
+        hint = 'Press on the Road to add one, tap one to remove it'
+        if (ed?.kind === 'stamp') {
+          if (ed.remove) hint = 'Let go to remove it'
+          else if (ed.stamp) hint = ed.stamp.moved ? 'Let go to place it: the Road after it moves' : 'Let go to place it'
+          else hint = ed.s === null ? 'Off the Road' : 'No room here'
+        }
+      }
+    }
     this.infoEl.innerHTML =
-      `<b>${this.data.pieces.length}</b> pieces · <b>${(len / 1000).toFixed(2)}</b> km · ${escapeHtml(what)}` +
-      (this.overlaps.size ? ` · <span class="warn">${this.overlaps.size} overlapping</span>` : '')
+      `${hint} · <b>${(len / 1000).toFixed(2)}</b> km` + (this.overlaps.size ? ' · <span class="warn">Road overlaps</span>' : '')
   }
 
   private renderSceneryBar(): void {
@@ -715,13 +963,15 @@ export class Editor {
     const cam = this.host.rig.camera
     const w = cam.right - cam.left
     const h = cam.top - cam.bottom
-    // Leave room for the bars at the top and bottom of the screen.
-    const z = Math.min(w / (x1 - x0 + 40), (h * 0.5) / ((y1 - y0) * SIN_PITCH + 40))
+    // Fit between the bars at the top of the screen and the panel at the bottom.
+    const screen = this.host.canvas.clientHeight || 1
+    const top = (this.toolsEl.getBoundingClientRect().bottom + 12) / screen
+    const bottom = (this.gridEl.parentElement!.offsetHeight + 12) / screen
+    const z = Math.min(w / (x1 - x0 + 40), (h * Math.max(0.2, 1 - top - bottom)) / ((y1 - y0) * SIN_PITCH + 40))
     this.setZoom(z)
     const cx = (x0 + x1) / 2
     const cy = (y0 + y1) / 2
-    // Nudge down the screen: the bottom panel is taller than the top bars.
-    const nudge = ((h / this.zoom) * 0.12) / SIN_PITCH
+    const nudge = ((h / this.zoom) * (bottom - top)) / 2 / SIN_PITCH
     this.focus.set((cx + cy) / (2 * ISO) - SCREEN_UP.x * nudge, 0, (cy - cx) / (2 * ISO) - SCREEN_UP.z * nudge)
   }
 
@@ -777,7 +1027,25 @@ export class Editor {
     if (this.ptrs.size === 2) {
       this.pinch = this.pinchDist()
       this.endDrag()
-    } else if (this.tab === 'scenery') {
+      // A second finger means pan or zoom, not a line.
+      this.cancelStroke()
+      this.penId = -1
+    } else if (this.tool !== 'scenery') {
+      this.penId = -1
+      if (e.button !== 0 || this.ptrs.size !== 1) return
+      if (this.tool === 'draw') {
+        // The line starts once the pointer moves: a tap moves the arrow instead.
+        this.penId = e.pointerId
+      } else if (this.tool === 'stamp') {
+        if (this.startStamp(e.clientX, e.clientY)) this.penId = e.pointerId
+      } else if (this.tool === 'paint' || this.tool === 'lift') {
+        // On the Road the tool takes hold; anywhere else pans.
+        const s = this.roadAt(e.clientX, e.clientY)
+        if (s === null) return
+        this.penId = e.pointerId
+        this.startEdit(this.tool, e.clientY, s)
+      }
+    } else if (this.tool === 'scenery') {
       // Pressing on a model grabs it (and selects it); anywhere else pans.
       const i = this.pickItem(e.clientX, e.clientY)
       if (i >= 0) {
@@ -808,7 +1076,16 @@ export class Editor {
       it.z = snap(this.hit.z + this.drag.oz, s)
       this.placeObj(this.itemObjs[this.drag.idx], it)
       this.updateRing()
+    } else if (e.pointerId === this.penId && this.edit) this.moveEdit(e.clientX, e.clientY)
+    else if (e.pointerId === this.penId) {
+      if (!this.stroke) {
+        if (Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 8) return
+        this.startStroke(p.sx, p.sy)
+      }
+      this.extendStroke(e.clientX, e.clientY)
     } else if (this.ptrs.size === 1) this.pan(e.clientX - p.x, e.clientY - p.y)
+    // Two fingers: each moves the view by half its own movement, so together they carry it along.
+    else if (this.ptrs.size === 2) this.pan((e.clientX - p.x) / 2, (e.clientY - p.y) / 2)
     p.x = e.clientX
     p.y = e.clientY
     if (this.ptrs.size === 2) {
@@ -834,6 +1111,15 @@ export class Editor {
     const dragged = this.drag !== null
     this.endDrag()
     if (dragged) return
+    if (e.pointerId === this.penId) {
+      this.penId = -1
+      if (this.stroke || this.edit) {
+        if (e.type === 'pointercancel') this.cancelStroke()
+        else if (this.stroke) this.endStroke()
+        else this.endEdit()
+        return
+      }
+    }
     if (this.active && this.ptrs.size === 0 && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 8) this.tap(e.clientX, e.clientY)
   }
 
@@ -842,9 +1128,9 @@ export class Editor {
     return Math.hypot(a.x - b.x, a.y - b.y)
   }
 
-  /** Track tab: select the piece under a screen point. Scenery tab: a tap on empty ground deselects. */
+  /** Draw: move the arrow to the Road under a screen point. Scenery: a tap on empty ground deselects. */
   private tap(x: number, y: number): void {
-    if (this.tab === 'scenery') {
+    if (this.tool === 'scenery') {
       if (this.scSel >= 0) {
         this.scSel = -1
         this.updateRing()
@@ -852,12 +1138,18 @@ export class Editor {
       }
       return
     }
-    const t = this.track
-    if (!t || !this.layout || !this.screenToGround(x, y)) return
-    if (this.gs.offDist > 4) return
-    const i = pieceAt(this.layout, this.gs.s)
-    this.sel = Math.min(i, this.data.pieces.length - 1)
-    if (this.selPiece) this.surface = roadSurface(this.selPiece.surface) ?? this.surface
+    if (this.tool !== 'draw') return
+    const s = this.roadAt(x, y)
+    // Off the Road, the arrow goes back to the end.
+    this.sel = s === null ? this.data.pieces.length - 1 : this.jointNear(s)
     this.rebuild()
+  }
+
+  /** The piece whose end is nearest to distance s along the Road (-1: the start line). */
+  private jointNear(s: number): number {
+    const ps = this.layout!.pieceS
+    let best = 0
+    for (let i = 1; i < ps.length; i++) if (Math.abs(ps[i] - s) < Math.abs(ps[best] - s)) best = i
+    return best - 1
   }
 }
