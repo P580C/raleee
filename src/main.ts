@@ -1,9 +1,9 @@
 import './style.css'
-import type { Group, InstancedMesh, Mesh } from 'three'
+import type { Group, Mesh } from 'three'
 import { applyCarTuning, carById, CARS, STARTING_CAR, type CarDef } from './cars'
 import championshipData from './championships.json'
 import { LocalDistanceStore, LocalProgressStore } from './progress'
-import { FreeRoamSession } from './sim/freeRoam'
+import { CHUNKS_KNOWN_AHEAD, FreeRoamSession } from './sim/freeRoam'
 import type { Obstacle } from './sim/obstacles'
 import { CompetitorViews } from './render/competitorViews'
 import { Marshals } from './render/marshals'
@@ -26,7 +26,7 @@ import { LocalRecordStore } from './records'
 import { stageFingerprint, TimeTrialRun } from './sim/timeTrial'
 import { rollTime, rollWeather, weatherGrip, type TimeOfDay, type Weather } from './sim/weather'
 import { Dust } from './render/dust'
-import { buildScenery, obstacleLines } from './render/scenery'
+import { buildScenery, disposeScenery, obstacleLines } from './render/scenery'
 import { buildGroundShadow, buildTrackView, disposeGroup } from './render/trackView'
 import { buildSnowDrifts } from './render/snowDrifts'
 import { Track } from './sim/track'
@@ -176,7 +176,6 @@ let run: TimeTrialRun
 let trackGroup: Group | null = null
 let sceneryGroup: Group | null = null
 let debugLines: Group | null = null
-let stageToken = 0
 let loadedId = ''
 
 function placeAtStart(): void {
@@ -196,15 +195,13 @@ function loadStage(id: string, force = false): void {
     return
   }
   loadedId = entry.id
-  const token = ++stageToken
   if (trackGroup) {
     scene.remove(trackGroup)
     disposeGroup(trackGroup)
   }
   if (sceneryGroup) {
     scene.remove(sceneryGroup)
-    // Instances share the cached model's geometry: free only the instance buffers.
-    sceneryGroup.traverse((o) => (o as InstancedMesh).isInstancedMesh && (o as InstancedMesh).dispose())
+    disposeScenery(sceneryGroup)
     sceneryGroup = null
   }
   if (debugLines) {
@@ -233,20 +230,12 @@ function loadStage(id: string, force = false): void {
     },
   })
   placeAtStart()
-  const t = track
-  buildScenery(t, data)
-    .then(({ group, obstacles }) => {
-      if (token !== stageToken) {
-        group.traverse((o) => (o as InstancedMesh).isInstancedMesh && (o as InstancedMesh).dispose())
-        return
-      }
-      lighting.prepareObject(group)
-      scene.add(group)
-      sceneryGroup = group
-      t.obstacles = obstacles
-      if (debug) scene.add((debugLines = obstacleLines(obstacles)))
-    })
-    .catch((e) => console.warn('Scenery failed to load', e))
+  const { group, obstacles } = buildScenery(track, data)
+  lighting.prepareObject(group)
+  scene.add(group)
+  sceneryGroup = group
+  track.obstacles = obstacles
+  if (debug) scene.add((debugLines = obstacleLines(obstacles)))
 }
 loadStage(selection.track)
 
@@ -329,7 +318,7 @@ function clearCarCondition(): void {
 let free: FreeRoamSession | null = null
 const distanceStore = new LocalDistanceStore()
 /** Drawn chunks of Road (and their Scenery and its obstacles), by chunk id. */
-const roamChunks = new Map<number, { road: Group; scenery: Group | null; obstacles: Obstacle[] }>()
+const roamChunks = new Map<number, { road: Group; scenery: Group; obstacles: Obstacle[] }>()
 /** One ground shadow catcher for the whole window of Road (per-chunk ones overlap and stripe). */
 let roamGround: Mesh | null = null
 /** Points of neighbouring chunks drawn either side of a chunk for context (~4 m apart). */
@@ -397,17 +386,16 @@ function syncRoam(): void {
     if (live.has(id)) continue
     scene.remove(v.road)
     disposeGroup(v.road)
-    if (v.scenery) {
-      scene.remove(v.scenery)
-      v.scenery.traverse((o) => (o as InstancedMesh).isInstancedMesh && (o as InstancedMesh).dispose())
-    }
+    scene.remove(v.scenery)
+    disposeScenery(v.scenery)
     roamChunks.delete(id)
   }
   f.chunks.forEach((chunk, k) => {
     if (roamChunks.has(chunk.id)) return
-    // Wait for the next chunk (it's far ahead) so this one's far end can blend into it.
+    // Wait until a few more are laid (it's far ahead), so this one's far end can blend into the next and
+    // nothing is planted where the Road is about to come back past it.
+    if (k + CHUNKS_KNOWN_AHEAD >= f.chunks.length) return
     const next = f.chunks[k + 1]
-    if (!next) return
     const prevChunk = f.chunks[k - 1]
     // Drawn with a few metres of its neighbours either side, but only its own stretch: Surface colours,
     // the line's shape and the dashes then join up exactly at the boundaries.
@@ -444,22 +432,10 @@ function syncRoam(): void {
     const t = new Track(chunk.data)
     lighting.prepareObject(road)
     scene.add(road)
-    const entry = { road, scenery: null as Group | null, obstacles: [] as Obstacle[] }
-    roamChunks.set(chunk.id, entry)
-    const shiftAtBuild = f.shiftVersion
-    buildScenery(t, { autoScenery: chunk.data.autoScenery })
-      .then(({ group, obstacles }) => {
-        if (free !== f || roamChunks.get(chunk.id) !== entry || f.shiftVersion !== shiftAtBuild) {
-          group.traverse((o) => (o as InstancedMesh).isInstancedMesh && (o as InstancedMesh).dispose())
-          return
-        }
-        lighting.prepareObject(group)
-        scene.add(group)
-        entry.scenery = group
-        entry.obstacles = obstacles
-        roamObstacles()
-      })
-      .catch((e) => console.warn('Scenery failed to load', e))
+    const { group, obstacles } = buildScenery(t, { autoScenery: chunk.data.autoScenery, road: f.track, seed: chunk.id })
+    lighting.prepareObject(group)
+    scene.add(group)
+    roamChunks.set(chunk.id, { road, scenery: group, obstacles })
   })
   // The ground shadow catcher for the whole window, as one mesh.
   if (roamGround) {
@@ -487,10 +463,8 @@ function clearRoamChunks(): void {
   for (const v of roamChunks.values()) {
     scene.remove(v.road)
     disposeGroup(v.road)
-    if (v.scenery) {
-      scene.remove(v.scenery)
-      v.scenery.traverse((o) => (o as InstancedMesh).isInstancedMesh && (o as InstancedMesh).dispose())
-    }
+    scene.remove(v.scenery)
+    disposeScenery(v.scenery)
   }
   roamChunks.clear()
 }

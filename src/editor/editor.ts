@@ -5,7 +5,7 @@
  * (the arrow shows where it goes). Tap the road to select a piece, then change its surface or level, FLIP
  * it, or delete it.
  *
- * SCENERY: place LEGO models (public/models/scenery.json). Tap a model to drop it in the middle of the view;
+ * SCENERY: place assets from the catalogue (src/assets/catalogue.json). Tap one to drop it in the middle of the view;
  * tap a placed model to select it, drag it to move it, rotate, duplicate or delete it.
  *
  * Drag empty ground to pan, pinch or scroll to zoom. Every change is saved to the player's stages at once.
@@ -14,7 +14,8 @@ import { ConeGeometry, Group, LineBasicMaterial, LineLoop, Mesh, MeshBasicMateri
 import type { CameraRig } from '../render/cameraRig'
 import { SCREEN_UP } from '../render/cameraRig'
 import type { Lighting } from '../render/lighting'
-import { loadCatalog, loadScenery, sceneryObject, sceneryThumb, type LoadedScenery, type SceneryDef } from '../render/sceneryCatalog'
+import { assetById, CATALOGUE } from '../assets/catalogue'
+import { assetThumb, catalogueMesh } from '../render/assetMesh'
 import { buildRoadOverlay, buildTrackView, disposeGroup } from '../render/trackView'
 import {
   findOverlaps,
@@ -133,8 +134,6 @@ export class Editor {
   private zoom = 0.3
   private active = false
   // Scenery
-  private catalog: SceneryDef[] = []
-  private readonly loadedScenery = new Map<string, LoadedScenery>()
   private readonly thumbs = new Map<string, string>()
   private scSel = -1
   private snapOn = true
@@ -228,24 +227,6 @@ export class Editor {
       else if (e.key === 'Delete' || e.key === 'Backspace') this.action('del')
       else if (this.tab === 'scenery' && (e.key === 'q' || e.key === 'Q')) this.action('turn', '-1')
       else if (this.tab === 'scenery' && (e.key === 'e' || e.key === 'E')) this.action('turn', '1')
-    })
-
-    loadCatalog().then((list) => {
-      this.catalog = list
-      for (const def of list) {
-        loadScenery(def)
-          .then((s) => {
-            this.loadedScenery.set(def.id, s)
-            if (this.active) this.rebuildScenery()
-            return sceneryThumb(s)
-          })
-          .then((url) => {
-            this.thumbs.set(def.id, url)
-            if (this.active && this.tab === 'scenery') this.renderBar()
-          })
-          .catch((e) => console.warn(`Scenery ${def.id} failed to load`, e))
-      }
-      if (this.active) this.renderBar()
     })
   }
 
@@ -403,7 +384,7 @@ export class Editor {
         })
         return
       case 'place': {
-        const def = this.catalog.find((d) => d.id === v)
+        const def = CATALOGUE.find((d) => d.id === v)
         if (!def) return
         const s = this.snapOn ? SNAP_POS : 0.01
         this.change(() => {
@@ -424,7 +405,7 @@ export class Editor {
       case 'dup': {
         const it = this.selItem
         if (!it) return
-        const r = this.loadedScenery.get(it.m)?.radius ?? 5
+        const r = assetById(it.m)?.radius ?? 5
         const s = this.snapOn ? SNAP_POS : 0.01
         this.change(() => {
           this.items.push({ ...it, x: snap(it.x + r, s), z: snap(it.z + r, s) })
@@ -590,8 +571,9 @@ export class Editor {
     this.sceneryGroup.clear()
     this.itemObjs = []
     this.items.forEach((it) => {
-      const s = this.loadedScenery.get(it.m)
-      const obj = s ? sceneryObject(s) : new Group()
+      const s = assetById(it.m)
+      const obj = new Group()
+      if (s) obj.add(catalogueMesh(s))
       this.host.lighting.prepareObject(obj)
       this.placeObj(obj, it)
       this.sceneryGroup.add(obj)
@@ -616,7 +598,7 @@ export class Editor {
     const it = this.tab === 'scenery' ? this.selItem : null
     this.ring.visible = !!it
     if (!it) return
-    const r = (this.loadedScenery.get(it.m)?.radius ?? 4) * 0.9
+    const r = (assetById(it.m)?.radius ?? 4) * 0.9
     this.ring.position.set(it.x, this.groundAt(it.x, it.z) + 0.3, it.z)
     this.ring.scale.set(r, 1, r)
   }
@@ -675,18 +657,15 @@ export class Editor {
         <button data-a="turn" data-v="-1" class="chip" ${it ? '' : 'disabled'}>⟲ ${SNAP_ROT}°</button>
         <button data-a="turn" data-v="1" class="chip" ${it ? '' : 'disabled'}>⟳ ${SNAP_ROT}°</button>
         <button data-a="snap" class="chip ${this.snapOn ? 'on' : ''}">SNAP</button>
-        <button data-a="auto" class="chip ${this.data.autoScenery !== false ? 'on' : ''}">AUTO MOUNDS</button>
+        <button data-a="auto" class="chip ${this.data.autoScenery !== false ? 'on' : ''}">AUTO SCENERY</button>
       </div>`
     this.gridEl.className = 'ed-grid models'
-    this.gridEl.innerHTML = this.catalog.length
-      ? this.catalog
-          .map((d) => {
-            const img = this.thumbs.get(d.id)
-            return `<button data-a="place" data-v="${escapeHtml(d.id)}" class="ed-model">${img ? `<img src="${img}" alt="" />` : '<i></i>'}<span>${escapeHtml(d.name)}</span></button>`
-          })
-          .join('')
-      : '<p class="ed-empty">No scenery yet. Import a model with tools/import_lego.py --scenery "Name".</p>'
-    const name = it ? (this.catalog.find((d) => d.id === it.m)?.name ?? it.m) : ''
+    this.gridEl.innerHTML = CATALOGUE.map((d) => {
+      let img = this.thumbs.get(d.id)
+      if (!img) this.thumbs.set(d.id, (img = assetThumb(assetById(d.id)!)))
+      return `<button data-a="place" data-v="${escapeHtml(d.id)}" class="ed-model"><img src="${img}" alt="" /><span>${escapeHtml(d.name)}</span></button>`
+    }).join('')
+    const name = it ? (assetById(it.m)?.entry.name ?? it.m) : ''
     this.infoEl.innerHTML = it
       ? `<b>${escapeHtml(name)}</b> · ${Math.round(it.r)}° · drag to move`
       : `<b>${this.items.length}</b> placed · tap a model to drop it in the middle of the view`
@@ -779,7 +758,9 @@ export class Editor {
     let best = -1
     let bestD = Infinity
     this.items.forEach((it, i) => {
-      const r = (this.loadedScenery.get(it.m)?.radius ?? 4) * 0.8
+      const asset = assetById(it.m)
+      if (!asset) return // no longer in the catalogue: not drawn, so not picked
+      const r = Math.max(1.5, asset.radius * 0.8)
       const d = Math.hypot(it.x - this.hit.x, it.z - this.hit.z)
       if (d < r && d < bestD) {
         best = i

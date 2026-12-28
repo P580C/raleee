@@ -70,6 +70,36 @@ export function makeObstacle(local: Float64Array, height: number, x: number, y: 
   return { cx, cz, r, base: y, top: y + height, pts, n }
 }
 
+/** Cell size of the obstacle grid (m), and how far from its centre a car can touch something (with room to spare). */
+const CELL = 16
+const CAR_REACH = 8
+const NONE: readonly Obstacle[] = []
+const grids = new WeakMap<readonly Obstacle[], Map<number, Obstacle[]>>()
+const cellKey = (i: number, j: number) => i * 0x100000 + j
+
+/**
+ * The obstacles a car centred at (x, z) could be touching, in their listed order. A Stage has hundreds and
+ * every car asks every step, so each list is sorted into a grid the first time it's used: replace a list
+ * rather than change it.
+ */
+export function obstaclesNear(all: readonly Obstacle[], x: number, z: number): readonly Obstacle[] {
+  let grid = grids.get(all)
+  if (!grid) {
+    grids.set(all, (grid = new Map()))
+    for (const o of all) {
+      const reach = o.r + CAR_REACH
+      for (let i = Math.floor((o.cx - reach) / CELL); i <= Math.floor((o.cx + reach) / CELL); i++) {
+        for (let j = Math.floor((o.cz - reach) / CELL); j <= Math.floor((o.cz + reach) / CELL); j++) {
+          const cell = grid.get(cellKey(i, j))
+          if (cell) cell.push(o)
+          else grid.set(cellKey(i, j), [o])
+        }
+      }
+    }
+  }
+  return grid.get(cellKey(Math.floor(x / CELL), Math.floor(z / CELL))) ?? NONE
+}
+
 /** Result of a circle test (reused, never reallocated). */
 export const contact = { depth: 0, nx: 0, nz: 0, px: 0, pz: 0 }
 
