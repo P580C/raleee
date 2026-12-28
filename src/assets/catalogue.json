@@ -1,0 +1,13 @@
+[
+  {"id": "boulder-red", "name": "Red boulder", "recipe": "boulders", "seed": 3, "settings": {"size": 2.4, "colour": "red"}},
+  {"id": "boulder-grey", "name": "Grey boulder", "recipe": "boulders", "seed": 8, "settings": {"size": 2.4, "colour": "grey"}},
+  {"id": "rocks-red", "name": "Red rocks", "recipe": "boulders", "seed": 5, "settings": {"size": 2.2, "count": 4, "colour": "red"}},
+  {"id": "rocks-grey", "name": "Grey rocks", "recipe": "boulders", "seed": 12, "settings": {"size": 2.2, "count": 4, "colour": "grey"}},
+  {"id": "stack-red", "name": "Red stack", "recipe": "rockStack", "seed": 2, "settings": {"colour": "red"}},
+  {"id": "stack-grey", "name": "Grey stack", "recipe": "rockStack", "seed": 6, "settings": {"height": 7, "colour": "grey"}},
+  {"id": "pine-tall", "name": "Tall pine", "recipe": "pine", "seed": 1, "settings": {"height": 13, "tiers": 4}},
+  {"id": "pine-small", "name": "Small pine", "recipe": "pine", "seed": 4, "settings": {"height": 8}},
+  {"id": "pine-snowy", "name": "Snowy pine", "recipe": "pine", "seed": 7, "settings": {"height": 11, "snow": 0.8}},
+  {"id": "tree-round", "name": "Round tree", "recipe": "roundTree", "seed": 2, "settings": {}},
+  {"id": "tree-dead", "name": "Dead tree", "recipe": "deadTree", "seed": 3, "settings": {}}
+]

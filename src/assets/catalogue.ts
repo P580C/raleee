@@ -1,0 +1,71 @@
+/**
+ * The asset catalogue: catalogue.json lists every asset the game can place, each a recipe with its settings
+ * and seed. Make new entries in the workshop (workshop.html), whose COPY ENTRY button gives the JSON.
+ *
+ * An id is fixed for good once it has shipped, because saved Stages refer to it (test/assets.test.ts).
+ */
+import data from './catalogue.json'
+import { Kit, type Shape, type Solid, type V3 } from './kit'
+import { isChoice, TRIANGLE_LIMIT, type Group, type Recipe, type Settings } from './recipe'
+import { boulders, rockStack } from './recipes/rocks'
+import { deadTree, pine, roundTree } from './recipes/trees'
+
+export const RECIPES: Record<string, Recipe> = { boulders, rockStack, pine, roundTree, deadTree }
+
+export interface AssetEntry {
+  id: string
+  name: string
+  recipe: string
+  seed: number
+  /** Settings left out use the recipe's defaults. */
+  settings: Settings
+}
+
+export const CATALOGUE = data as AssetEntry[]
+
+export interface Asset {
+  group: Group
+  sits: Recipe['sits']
+  shape: Shape
+  /** Solid parts (local x, z). Empty = drive straight through it. */
+  solids: Solid[]
+  /** Width, height, depth (m). */
+  size: V3
+}
+
+/** Every setting of a recipe: the given values, or its defaults. */
+export function fullSettings(r: Recipe, given: Settings = {}): Settings {
+  return Object.fromEntries(Object.entries(r.settings).map(([k, s]) => [k, given[k] ?? s.default]))
+}
+
+export function buildAsset(e: Pick<AssetEntry, 'recipe' | 'seed' | 'settings'>): Asset {
+  const r = RECIPES[e.recipe]
+  if (!r) throw new Error(`Unknown recipe "${e.recipe}"`)
+  const kit = new Kit(e.seed)
+  r.build(kit, fullSettings(r, e.settings))
+  return { group: r.group, sits: r.sits, ...kit.finish(r.centred) }
+}
+
+/** What stops an entry from shipping, in plain words. Empty = good. */
+export function assetProblems(e: Pick<AssetEntry, 'recipe' | 'seed' | 'settings'>): string[] {
+  const r = RECIPES[e.recipe]
+  if (!r) return [`there is no recipe called "${e.recipe}"`]
+  const out: string[] = []
+  for (const [k, v] of Object.entries(e.settings)) {
+    const s = r.settings[k]
+    if (!s) out.push(`"${k}" is not a setting of ${r.label}`)
+    else if (isChoice(s) ? !s.options.includes(v as string) : typeof v !== 'number' || !(v >= s.min && v <= s.max)) out.push(`${s.label} can't be ${v}`)
+  }
+  if (out.length) return out
+  const a = buildAsset(e)
+  const p = a.shape.positions
+  const limit = TRIANGLE_LIMIT[a.group]
+  if (!p.length) return ['it is empty']
+  if (!p.every(Number.isFinite) || !a.shape.colors.every(Number.isFinite)) return ['its shape is broken']
+  if (a.shape.triangles > limit) out.push(`it uses ${a.shape.triangles} triangles (limit ${limit})`)
+  let low = Infinity
+  for (let i = 1; i < p.length; i += 3) low = Math.min(low, p[i])
+  if (a.sits === 'ground' && Math.abs(low) > 0.05) out.push(`it stands ${low.toFixed(2)} m off the ground`)
+  for (const s of a.solids) if (s.outline.length < 6 || !(s.top > s.bottom)) out.push('one of its solid parts is broken')
+  return out
+}
