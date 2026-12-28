@@ -2,8 +2,8 @@
  * The Road's material: flat-shaded matte, with the Surface drawn as a Voronoi mosaic in world space.
  *
  * Road vertices carry a `surf` attribute: the (visual) tarmac, dirt and sand weights at that point, and a
- * flag (w = 1) saying the colour comes from the mosaic rather than the vertex colour (chequers and
- * roundabouts keep theirs). Each Voronoi cell gets a random threshold and takes one whole Surface: where
+ * flag: w = 1 takes the colour from the mosaic, 0 keeps the vertex colour (chequers), -1 is grass (a
+ * roundabout's middle), which keeps its colour but darkens in the rain. Each Voronoi cell gets a random threshold and takes one whole Surface: where
  * the weights cross over, cells flip one by one, so a change of Surface is a ragged edge of cells
  * instead of a smooth fade. The weights are read at the cell's centre (extrapolated from their
  * screen-space gradient; they change linearly along the Road), so a cell never splits in two.
@@ -133,7 +133,7 @@ if (vSurf.w > 0.5) {
     }
   }
   diffuseColor.rgb = c;
-}`,
+} else if (vSurf.w < -0.5) diffuseColor.rgb *= 1.0 - 0.3 * roadWet;`,
       )
       .replace(
         '#include <roughnessmap_fragment>',

@@ -52,6 +52,10 @@ const CORNER_R = 90
 
 /** No Surface mosaic: the vertex colour is drawn as it is (see roadSurface.ts). */
 const NO_SURF: readonly number[] = [0, 0, 0, 0]
+/** Grass: its own colour, darker in the rain. */
+const GRASS_SURF: readonly number[] = [0, 0, 0, -1]
+/** All one Surface, drawn as the mosaic (puddles and all): tarmac, dirt, sand. */
+const ONE_SURF: readonly (readonly number[])[] = [[1, 0, 0, 1], [0, 1, 0, 1], [0, 0, 1, 1]]
 
 class GeoBuilder {
   pos: number[] = []
@@ -393,7 +397,7 @@ const SURFACE_COLORS = [C.tarmac, C.dirt, C.sand]
 type P3 = [number, number, number]
 
 /** Triangle wound so its face normal points along (nx, ny, nz). */
-function face(g: GeoBuilder, a: P3, b: P3, c: P3, col: Color, nx: number, ny: number, nz: number): void {
+function face(g: GeoBuilder, a: P3, b: P3, c: P3, col: Color, nx: number, ny: number, nz: number, s = NO_SURF): void {
   const ux = b[0] - a[0]
   const uy = b[1] - a[1]
   const uz = b[2] - a[2]
@@ -403,13 +407,13 @@ function face(g: GeoBuilder, a: P3, b: P3, c: P3, col: Color, nx: number, ny: nu
   const cx = uy * vz - uz * vy
   const cy = uz * vx - ux * vz
   const cz = ux * vy - uy * vx
-  if (cx * nx + cy * ny + cz * nz >= 0) g.tri(...a, ...b, ...c, col, col, col)
-  else g.tri(...a, ...c, ...b, col, col, col)
+  if (cx * nx + cy * ny + cz * nz >= 0) g.tri(...a, ...b, ...c, col, col, col, s, s, s)
+  else g.tri(...a, ...c, ...b, col, col, col, s, s, s)
 }
 
-function quad(g: GeoBuilder, a: P3, b: P3, c: P3, d: P3, col: Color, nx: number, ny: number, nz: number): void {
-  face(g, a, b, c, col, nx, ny, nz)
-  face(g, a, c, d, col, nx, ny, nz)
+function quad(g: GeoBuilder, a: P3, b: P3, c: P3, d: P3, col: Color, nx: number, ny: number, nz: number, s = NO_SURF): void {
+  face(g, a, b, c, col, nx, ny, nz, s)
+  face(g, a, c, d, col, nx, ny, nz, s)
 }
 
 /**
@@ -419,6 +423,7 @@ function quad(g: GeoBuilder, a: P3, b: P3, c: P3, d: P3, col: Color, nx: number,
 function buildJunction(j: Junction, half: number, road: GeoBuilder, lines: GeoBuilder): void {
   const e = j.e
   const col = SURFACE_COLORS[j.surfIdx]
+  const surf = ONE_SURF[j.surfIdx]
   const yRoad = e + 0.025
   const yLine = e + 0.02
   const SEG = 72
@@ -431,13 +436,12 @@ function buildJunction(j: Junction, half: number, road: GeoBuilder, lines: GeoBu
     })
   const pt = (a: number, r: number, y: number): P3 => [j.x + Math.cos(a) * r, y, j.z + Math.sin(a) * r]
   /** Flat ring between radii, optionally leaving gaps where the arms join. */
-  const annulus = (g: GeoBuilder, r0: number, r1: number, y: number, c: Color, gaps: boolean, keep?: (k: number) => boolean) => {
+  const annulus = (g: GeoBuilder, r0: number, r1: number, y: number, c: Color, gaps: boolean, s = NO_SURF) => {
     for (let k = 0; k < SEG; k++) {
       const a0 = (k / SEG) * Math.PI * 2
       const a1 = ((k + 1) / SEG) * Math.PI * 2
       if (gaps && inArm((a0 + a1) / 2)) continue
-      if (keep && !keep(k)) continue
-      quad(g, pt(a0, r0, y), pt(a0, r1, y), pt(a1, r1, y), pt(a1, r0, y), c, 0, 1, 0)
+      quad(g, pt(a0, r0, y), pt(a0, r1, y), pt(a1, r1, y), pt(a1, r0, y), c, 0, 1, 0, s)
     }
   }
   /** Vertical cylinder wall facing out (or in). */
@@ -452,7 +456,7 @@ function buildJunction(j: Junction, half: number, road: GeoBuilder, lines: GeoBu
   }
 
   // Ring road and its outer edge line (open where the arms join).
-  annulus(road, j.rIn - 0.01, j.rOut + 0.01, yRoad, col, false)
+  annulus(road, j.rIn - 0.01, j.rOut + 0.01, yRoad, col, false, surf)
   annulus(lines, j.rOut, j.rOut + EDGE_W, yLine, WHITE, true)
   // A solid line round the middle of the ring (it's all corner).
   annulus(lines, j.ring - DASH_W / 2, j.ring + DASH_W / 2, e + 0.035, WHITE, false)
@@ -463,7 +467,7 @@ function buildJunction(j: Junction, half: number, road: GeoBuilder, lines: GeoBu
   for (let k = 0; k < SEG; k++) {
     const a0 = (k / SEG) * Math.PI * 2
     const a1 = ((k + 1) / SEG) * Math.PI * 2
-    face(road, [j.x, yIsl, j.z], pt(a0, rIsl, yIsl), pt(a1, rIsl, yIsl), ISLAND, 0, 1, 0)
+    face(road, [j.x, yIsl, j.z], pt(a0, rIsl, yIsl), pt(a1, rIsl, yIsl), ISLAND, 0, 1, 0, GRASS_SURF)
   }
   wall(lines, rIsl, yIsl, yLine, WHITE, false)
 
@@ -479,7 +483,7 @@ function buildJunction(j: Junction, half: number, road: GeoBuilder, lines: GeoBu
     const P = (along: number, lat: number, y: number): P3 => [j.x + ax * along + px * lat, y, j.z + az * along + pz * lat]
     const a0 = j.rOut - 3
     const a1 = j.reach
-    quad(road, P(a0, -half, yRoad), P(a0, half, yRoad), P(a1, half, yRoad), P(a1, -half, yRoad), col, 0, 1, 0)
+    quad(road, P(a0, -half, yRoad), P(a0, half, yRoad), P(a1, half, yRoad), P(a1, -half, yRoad), col, 0, 1, 0, surf)
     for (const sd of [1, -1])
       quad(lines, P(lineStart, sd * half, yLine), P(lineStart, sd * outer, yLine), P(a1, sd * outer, yLine), P(a1, sd * half, yLine), WHITE, 0, 1, 0)
     for (let d = lineStart; d < a1; d += DASH_PERIOD) {
