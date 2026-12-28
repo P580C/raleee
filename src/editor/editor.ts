@@ -3,19 +3,22 @@
  *
  * TRACK: lay slot-car style pieces end to end. Tap a piece in the grid to add it after the selected piece
  * (the arrow shows where it goes). Tap the road to select a piece, then change its surface or level, FLIP
- * it, or delete it.
+ * it, or delete it. With DRAW on, drag to draw a line and the Road follows it from the arrow on, replacing
+ * what was after the selected piece (src/sim/drawRoad.ts picks the pieces).
  *
  * SCENERY: place LEGO models (public/models/scenery.json). Tap a model to drop it in the middle of the view;
  * tap a placed model to select it, drag it to move it, rotate, duplicate or delete it.
  *
- * Drag empty ground to pan, pinch or scroll to zoom. Every change is saved to the player's stages at once.
+ * Drag empty ground to pan (two fingers or the right mouse button while DRAW is on), pinch or scroll to zoom.
+ * Every change is saved to the player's stages at once.
  */
-import { ConeGeometry, Group, LineBasicMaterial, LineLoop, Mesh, MeshBasicMaterial, Plane, Raycaster, Vector2, Vector3, type Scene, BufferGeometry, Float32BufferAttribute } from 'three'
+import { ConeGeometry, Group, Line, LineBasicMaterial, LineLoop, Mesh, MeshBasicMaterial, Plane, Raycaster, Vector2, Vector3, type Scene, BufferGeometry, Float32BufferAttribute } from 'three'
 import type { CameraRig } from '../render/cameraRig'
 import { SCREEN_UP } from '../render/cameraRig'
 import type { Lighting } from '../render/lighting'
 import { loadCatalog, loadScenery, sceneryObject, sceneryThumb, type LoadedScenery, type SceneryDef } from '../render/sceneryCatalog'
 import { buildRoadOverlay, buildTrackView, disposeGroup } from '../render/trackView'
+import { drawRoad, type DrawnRoad } from '../sim/drawRoad'
 import {
   findOverlaps,
   layoutPieces,
@@ -48,6 +51,9 @@ const ISO = Math.SQRT1_2
 const SIN_PITCH = Math.sin((35 * Math.PI) / 180)
 const SEL_COLOR = '#efe27c'
 const BAD_COLOR = '#e0563f'
+/** The Road that a drawn line will become, and the line itself. */
+const DRAW_COLOR = '#53555e'
+const LINE_COLOR = '#e0563f'
 /** Snap steps for scenery: position (m) and turn (degrees). */
 const SNAP_POS = 1
 const SNAP_ROT = 15
@@ -140,6 +146,13 @@ export class Editor {
   private snapOn = true
   private itemObjs: Group[] = []
   private drag: { idx: number; ox: number; oz: number; moved: boolean } | null = null
+  // Drawing
+  private drawOn = false
+  /** The line being drawn: x, z pairs on the ground, the Stage as it was, and the pieces it makes so far. */
+  private stroke: { line: number[]; before: string; kept: number[][]; road: DrawnRoad | null; dirty: boolean; nextAt: number } | null = null
+  private readonly preview = new Group()
+  /** The pointer that draws (-1: none, dragging pans). */
+  private penId = -1
   // Pointer
   private readonly ptrs = new Map<number, { x: number; y: number; sx: number; sy: number }>()
   private pinch = 0
@@ -193,6 +206,7 @@ export class Editor {
       if (b && !b.disabled) this.action(b.dataset.a!, b.dataset.v)
     })
     this.nameEl.addEventListener('input', () => {
+      this.cancelStroke()
       this.data.name = this.nameEl.value.trim() || 'Untitled'
       this.persist()
     })
@@ -224,6 +238,11 @@ export class Editor {
     )
     window.addEventListener('keydown', (e) => {
       if (!this.active || e.target instanceof HTMLInputElement) return
+      if (this.stroke) {
+        // Mid-stroke, Escape drops the line and nothing else may touch the Stage.
+        if (e.key === 'Escape') this.cancelStroke()
+        return
+      }
       if ((e.key === 'z' || e.key === 'Z') && (e.metaKey || e.ctrlKey)) this.action('undo')
       else if (e.key === 'Delete' || e.key === 'Backspace') this.action('del')
       else if (this.tab === 'scenery' && (e.key === 'q' || e.key === 'Q')) this.action('turn', '-1')
@@ -273,6 +292,7 @@ export class Editor {
     this.scSel = -1
     this.surface = roadSurface(this.data.pieces.at(-1)?.surface) ?? 'tarmac'
     this.undoStack = []
+    this.drawOn = false
     this.nameEl.value = this.data.name
     this.active = true
     this.el.style.display = ''
@@ -288,8 +308,10 @@ export class Editor {
   }
 
   close(): void {
+    this.cancelStroke()
     this.active = false
     this.drag = null
+    this.ptrs.clear()
     this.el.style.display = 'none'
     this.host.scene.remove(this.group, this.sceneryGroup)
     this.clearGroup()
@@ -310,6 +332,7 @@ export class Editor {
       cam.updateProjectionMatrix()
     }
     this.host.rig.snap(this.focus.x, this.focus.y, this.focus.z)
+    this.updatePreview()
   }
 
   // ── Editing ──────────────────────────────────────────
@@ -327,7 +350,13 @@ export class Editor {
   }
 
   private action(a: string, v?: string): void {
+    // A button pressed with another finger mid-stroke: the stroke is off.
+    this.cancelStroke()
     switch (a) {
+      case 'draw':
+        this.drawOn = !this.drawOn
+        this.renderBar()
+        return
       case 'back':
         this.host.exit(this.id)
         return
@@ -517,7 +546,11 @@ export class Editor {
 
   /** Snapshot for undo (call before changing anything). */
   private pushUndo(): void {
-    this.undoStack.push(JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel }))
+    this.pushSnapshot(JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel }))
+  }
+
+  private pushSnapshot(s: string): void {
+    this.undoStack.push(s)
     if (this.undoStack.length > 200) this.undoStack.shift()
   }
 
@@ -535,12 +568,107 @@ export class Editor {
     this.id = saveUserTrack(this.id, this.data)
   }
 
+  // ── Drawing the Road ─────────────────────────────────
+
+  /** Start a line at a screen point. The Road after the selected piece makes way for it. */
+  private startStroke(x: number, y: number): void {
+    const before = JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel })
+    this.data.pieces = this.data.pieces.slice(0, this.sel + 1)
+    this.rebuild()
+    const L = this.layout!
+    this.stroke = { line: [], before, kept: [L.leadPts, ...L.piecePts], road: null, dirty: false, nextAt: 0 }
+    this.group.add(this.preview)
+    this.extendStroke(x, y)
+  }
+
+  private extendStroke(x: number, y: number): void {
+    const st = this.stroke
+    if (!st || !this.screenToGround(x, y)) return
+    st.line.push(this.hit.x, this.hit.z)
+    st.dirty = true
+  }
+
+  private fitStroke(): DrawnRoad {
+    const st = this.stroke!
+    const L = this.layout!
+    const start = this.sel >= 0 ? L.ends[this.sel] : L.start
+    return drawRoad(start, st.line, { surface: this.surface, width: this.track!.width, kept: st.kept })
+  }
+
+  /** Per frame while drawing: show the Road the line makes so far. Long lines on slow phones skip frames. */
+  private updatePreview(): void {
+    const st = this.stroke
+    if (!st || !st.dirty) return
+    const t0 = performance.now()
+    if (t0 < st.nextAt) return
+    st.dirty = false
+    st.road = this.fitStroke()
+    this.clearPreview()
+    const pts: number[] = []
+    const y = (this.sel >= 0 ? this.layout!.ends[this.sel].e : 0) + 0.6
+    for (let i = 0; i < st.line.length; i += 2) pts.push(st.line[i], y, st.line[i + 1])
+    const geo = new BufferGeometry()
+    geo.setAttribute('position', new Float32BufferAttribute(pts, 3))
+    const line = new Line(geo, new LineBasicMaterial({ color: LINE_COLOR, depthTest: false, transparent: true }))
+    line.renderOrder = 6
+    line.frustumCulled = false
+    this.preview.add(line)
+    if (st.road.pieces.length) {
+      const data = { ...this.data, pieces: [...this.data.pieces, ...st.road.pieces] }
+      const lay = layoutPieces(data)
+      const t = new Track(piecesToTrackData(data))
+      const from = this.sampleAt(t, lay.pieceS[this.data.pieces.length])
+      this.preview.add(buildRoadOverlay(t, from, this.sampleAt(t, lay.pieceS.at(-1)!), DRAW_COLOR, 0.8))
+    }
+    const t1 = performance.now()
+    st.nextAt = t1 + (t1 - t0) * 2
+  }
+
+  private clearPreview(): void {
+    for (const c of [...this.preview.children]) {
+      this.preview.remove(c)
+      disposeGroup(c)
+    }
+  }
+
+  /** Put the Stage back as it was before the line. */
+  private cancelStroke(): void {
+    const st = this.stroke
+    if (!st) return
+    this.stroke = null
+    this.clearPreview()
+    const was = JSON.parse(st.before) as { data: PieceTrackData; sel: number; scSel: number }
+    this.data = was.data
+    this.sel = was.sel
+    this.rebuild()
+  }
+
+  /** Let go: the Road shown becomes ordinary pieces, as one step to undo. */
+  private endStroke(): void {
+    const st = this.stroke
+    if (!st) return
+    const road = this.fitStroke()
+    if (!road.pieces.length) {
+      this.cancelStroke()
+      this.flash(road.blocked ? "Road can't cross itself" : 'Draw a longer line')
+      return
+    }
+    this.stroke = null
+    this.clearPreview()
+    this.pushSnapshot(st.before)
+    this.data.pieces.push(...road.pieces)
+    this.sel = this.data.pieces.length - 1
+    this.persist()
+    this.rebuild()
+    if (road.blocked) this.flash("Road can't cross itself")
+  }
+
   // ── Drawing ──────────────────────────────────────────
 
   private clearGroup(): void {
     for (const c of [...this.group.children]) {
       this.group.remove(c)
-      if (c !== this.marker && c !== this.ring) disposeGroup(c)
+      if (c !== this.marker && c !== this.ring && c !== this.preview) disposeGroup(c)
     }
   }
 
@@ -553,17 +681,7 @@ export class Editor {
     const view = buildTrackView(this.track)
     this.host.lighting.prepareObject(view)
     this.group.add(view)
-    const idx = (s: number) => {
-      const ps = this.track!.ps
-      let lo = 0
-      let hi = ps.length - 1
-      while (lo < hi) {
-        const m = (lo + hi) >> 1
-        if (ps[m] < s) lo = m + 1
-        else hi = m
-      }
-      return lo
-    }
+    const idx = (s: number) => this.sampleAt(this.track!, s)
     const span = (i: number) => [idx(this.layout!.pieceS[i]), idx(this.layout!.pieceS[i + 1])] as const
     for (const i of this.overlaps) {
       const [a, b] = span(i)
@@ -583,6 +701,19 @@ export class Editor {
     }
     this.rebuildScenery()
     this.renderBar()
+  }
+
+  /** Index of the Track sample at distance s. */
+  private sampleAt(t: Track, s: number): number {
+    const ps = t.ps
+    let lo = 0
+    let hi = ps.length - 1
+    while (lo < hi) {
+      const m = (lo + hi) >> 1
+      if (ps[m] < s) lo = m + 1
+      else hi = m
+    }
+    return lo
   }
 
   /** Placed models as plain meshes (shared geometry), plus the selection ring. */
@@ -632,6 +763,7 @@ export class Editor {
   private renderTrackBar(): void {
     const sp = this.selPiece
     this.toolsEl.innerHTML = `
+      <button data-a="draw" class="${this.drawOn ? 'on' : ''}" aria-pressed="${this.drawOn}">DRAW</button>
       <button data-a="undo">UNDO</button>
       <button data-a="del" ${sp ? '' : 'disabled'}>DELETE</button>
       <button data-a="flip" ${sp?.t ? '' : 'disabled'}>FLIP ⇄</button>
@@ -796,6 +928,12 @@ export class Editor {
     if (this.ptrs.size === 2) {
       this.pinch = this.pinchDist()
       this.endDrag()
+      // A second finger means pan or zoom, not a line.
+      this.cancelStroke()
+      this.penId = -1
+    } else if (this.tab === 'track') {
+      // The line starts once the pointer moves: a tap still selects a piece.
+      this.penId = this.drawOn && e.button === 0 && this.ptrs.size === 1 ? e.pointerId : -1
     } else if (this.tab === 'scenery') {
       // Pressing on a model grabs it (and selects it); anywhere else pans.
       const i = this.pickItem(e.clientX, e.clientY)
@@ -827,7 +965,15 @@ export class Editor {
       it.z = snap(this.hit.z + this.drag.oz, s)
       this.placeObj(this.itemObjs[this.drag.idx], it)
       this.updateRing()
+    } else if (e.pointerId === this.penId) {
+      if (!this.stroke) {
+        if (Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 8) return
+        this.startStroke(p.sx, p.sy)
+      }
+      this.extendStroke(e.clientX, e.clientY)
     } else if (this.ptrs.size === 1) this.pan(e.clientX - p.x, e.clientY - p.y)
+    // Two fingers: each moves the view by half its own movement, so together they carry it along.
+    else if (this.ptrs.size === 2) this.pan((e.clientX - p.x) / 2, (e.clientY - p.y) / 2)
     p.x = e.clientX
     p.y = e.clientY
     if (this.ptrs.size === 2) {
@@ -853,6 +999,14 @@ export class Editor {
     const dragged = this.drag !== null
     this.endDrag()
     if (dragged) return
+    if (e.pointerId === this.penId) {
+      this.penId = -1
+      if (this.stroke) {
+        if (e.type === 'pointercancel') this.cancelStroke()
+        else this.endStroke()
+        return
+      }
+    }
     if (this.active && this.ptrs.size === 0 && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 8) this.tap(e.clientX, e.clientY)
   }
 

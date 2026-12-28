@@ -295,8 +295,9 @@ export function piecesToTrackData(data: PieceTrackData): TrackData {
 }
 
 /**
- * Pieces whose road runs into another stretch of road at about the same height (a crossing or a pile-up).
- * Neighbouring pieces always touch, so only pieces at least two apart are compared.
+ * Pieces whose Road runs into another stretch of Road (a crossing or a pile-up). Height makes no difference:
+ * the Road never crosses itself, not even over a bridge. Neighbouring pieces always touch, so only pieces at
+ * least two apart are compared.
  */
 export function findOverlaps(layout: PieceLayout, width: number): Set<number> {
   const out = new Set<number>()
@@ -313,7 +314,7 @@ export function findOverlaps(layout: PieceLayout, width: number): Set<number> {
         for (let q = 0; q < b.length; q += 3) {
           const dx = a[p] - b[q]
           const dz = a[p + 1] - b[q + 1]
-          if (dx * dx + dz * dz < min2 && Math.abs(a[p + 2] - b[q + 2]) < 4) {
+          if (dx * dx + dz * dz < min2) {
             hit = true
             break
           }

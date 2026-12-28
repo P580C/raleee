@@ -862,6 +862,10 @@ body {
   font-size: 12px;
   padding: 0 4px;
 }
+.ed .ed-tools button.on {
+  background: var(--ink);
+  color: #fff;
+}
 .ed-bottom {
   position: absolute;
   left: 0;
