@@ -8,10 +8,11 @@ import data from './catalogue.json'
 import { Kit, type Shape, type Solid, type V3 } from './kit'
 import { isChoice, TRIANGLE_LIMIT, type Group, type Recipe, type Settings } from './recipe'
 import { busShelter, house, office, shop } from './recipes/buildings'
+import { gate } from './recipes/gates'
 import { boulders, rockStack } from './recipes/rocks'
 import { deadTree, pine, roundTree } from './recipes/trees'
 
-export const RECIPES: Record<string, Recipe> = { boulders, rockStack, pine, roundTree, deadTree, house, shop, office, busShelter }
+export const RECIPES: Record<string, Recipe> = { boulders, rockStack, pine, roundTree, deadTree, house, shop, office, busShelter, gate }
 
 export interface AssetEntry {
   id: string
@@ -66,6 +67,23 @@ export function assetById(id: string): PlaceableAsset | undefined {
   return a
 }
 
+/** What anything standing on the Road must leave clear for the cars (m). */
+const ROAD_WIDTH = 14
+const ROAD_HEIGHT = 4.5
+
+/** No triangle reaches into the space cars drive through (x is across the Road). */
+function clearsRoad(a: Asset): boolean {
+  const p = a.shape.positions
+  for (let i = 0; i < p.length; i += 9) {
+    if (Math.min(p[i + 1], p[i + 4], p[i + 7]) >= ROAD_HEIGHT) continue
+    if (Math.min(p[i], p[i + 3], p[i + 6]) < ROAD_WIDTH / 2 && Math.max(p[i], p[i + 3], p[i + 6]) > -ROAD_WIDTH / 2) return false
+  }
+  return a.solids.every((s) => {
+    const xs = s.outline.filter((_, i) => i % 2 === 0)
+    return Math.min(...xs) >= ROAD_WIDTH / 2 || Math.max(...xs) <= -ROAD_WIDTH / 2
+  })
+}
+
 /** What stops an entry from shipping, in plain words. Empty = good. */
 export function assetProblems(e: Pick<AssetEntry, 'recipe' | 'seed' | 'settings'>): string[] {
   const r = RECIPES[e.recipe]
@@ -86,6 +104,7 @@ export function assetProblems(e: Pick<AssetEntry, 'recipe' | 'seed' | 'settings'
   let low = Infinity
   for (let i = 1; i < p.length; i += 3) low = Math.min(low, p[i])
   if (a.sits === 'ground' && Math.abs(low) > 0.05) out.push(`it stands ${low.toFixed(2)} m off the ground`)
+  if (a.sits === 'road' && !clearsRoad(a)) out.push(`it leaves less than ${ROAD_WIDTH} m of Road or ${ROAD_HEIGHT} m of height clear`)
   for (const s of a.solids) if (s.outline.length < 6 || !(s.top > s.bottom)) out.push('one of its solid parts is broken')
   return out
 }
