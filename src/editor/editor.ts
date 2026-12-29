@@ -24,6 +24,7 @@ import type { CameraRig } from '../render/cameraRig'
 import { SCREEN_UP } from '../render/cameraRig'
 import type { Lighting } from '../render/lighting'
 import { assetById, CATALOGUE } from '../assets/catalogue'
+import { acrossRoad, ON_ROAD } from '../assets/onRoad'
 import { assetThumb, catalogueMesh } from '../render/assetMesh'
 import { buildRoadOverlay, buildTrackView, disposeGroup } from '../render/trackView'
 import { drawRoad, type DrawnRoad } from '../sim/drawRoad'
@@ -429,7 +430,10 @@ export class Editor {
         if (!def) return
         const s = this.snapOn ? SNAP_POS : 0.01
         this.change(() => {
-          this.items.push({ m: def.id, x: snap(this.focus.x, s), z: snap(this.focus.z, s), r: 0 })
+          const it = { m: def.id, x: snap(this.focus.x, s), z: snap(this.focus.z, s), r: 0 }
+          if (this.onRoad(it)) it.r = NaN // facing the cars coming
+          this.toRoad(it)
+          this.items.push(it)
           this.scSel = this.items.length - 1
         })
         return
@@ -440,7 +444,7 @@ export class Editor {
           this.flash('Select a model to turn it')
           return
         }
-        this.change(() => (it.r = wrapDeg(snap(it.r + Number(v) * SNAP_ROT, this.snapOn ? SNAP_ROT : 1))))
+        this.change(() => (it.r = wrapDeg(this.onRoad(it) ? it.r + 180 : snap(it.r + Number(v) * SNAP_ROT, this.snapOn ? SNAP_ROT : 1))))
         return
       }
       case 'dup': {
@@ -449,7 +453,9 @@ export class Editor {
         const r = assetById(it.m)?.radius ?? 5
         const s = this.snapOn ? SNAP_POS : 0.01
         this.change(() => {
-          this.items.push({ ...it, x: snap(it.x + r, s), z: snap(it.z + r, s) })
+          const copy = { ...it, x: snap(it.x + r, s), z: snap(it.z + r, s) }
+          this.toRoad(copy)
+          this.items.push(copy)
           this.scSel = this.items.length - 1
         })
         return
@@ -917,9 +923,22 @@ export class Editor {
     return groundHeight(this.track, x, z, this.gs)
   }
 
+  /** A gate stands across the Road, not just anywhere. */
+  private onRoad(it: SceneryItem): boolean {
+    return !!this.track && assetById(it.m)?.sits === 'road'
+  }
+
+  /** Move a gate to the nearest place across the Road. */
+  private toRoad(it: SceneryItem): void {
+    const at = this.onRoad(it) && acrossRoad(this.track!, it.x, it.z, it.r)
+    if (at) Object.assign(it, { x: at.x, z: at.z, r: at.r })
+  }
+
   private placeObj(obj: Group, it: SceneryItem): void {
-    obj.position.set(it.x, this.groundAt(it.x, it.z), it.z)
-    obj.rotation.set(0, (it.r * Math.PI) / 180, 0)
+    // As the race places it (buildScenery).
+    const at = (this.onRoad(it) && acrossRoad(this.track!, it.x, it.z, it.r, ON_ROAD)) || it
+    obj.position.set(at.x, this.groundAt(at.x, at.z), at.z)
+    obj.rotation.set(0, (at.r * Math.PI) / 180, 0)
   }
 
   private updateRing(): void {
@@ -991,6 +1010,8 @@ export class Editor {
 
   private renderSceneryBar(): void {
     const it = this.selItem
+    const gate = !!it && this.onRoad(it)
+    const turn = gate ? 180 : SNAP_ROT
     this.toolsEl.innerHTML = `
       <button data-a="undo">UNDO</button>
       <button data-a="del" ${it ? '' : 'disabled'}>DELETE</button>
@@ -999,8 +1020,8 @@ export class Editor {
       <button data-a="more">•••</button>`
     this.attrsEl.innerHTML = `
       <div class="ed-chips">
-        <button data-a="turn" data-v="-1" class="chip" ${it ? '' : 'disabled'}>⟲ ${SNAP_ROT}°</button>
-        <button data-a="turn" data-v="1" class="chip" ${it ? '' : 'disabled'}>⟳ ${SNAP_ROT}°</button>
+        <button data-a="turn" data-v="-1" class="chip" ${it ? '' : 'disabled'}>⟲ ${turn}°</button>
+        <button data-a="turn" data-v="1" class="chip" ${it ? '' : 'disabled'}>⟳ ${turn}°</button>
         <button data-a="snap" class="chip ${this.snapOn ? 'on' : ''}">SNAP</button>
         <button data-a="auto" class="chip ${this.data.autoScenery !== false ? 'on' : ''}">AUTO SCENERY</button>
       </div>`
@@ -1012,7 +1033,7 @@ export class Editor {
     }).join('')
     const name = it ? (assetById(it.m)?.entry.name ?? it.m) : ''
     this.infoEl.innerHTML = it
-      ? `<b>${escapeHtml(name)}</b> · ${Math.round(it.r)}° · drag to move`
+      ? `<b>${escapeHtml(name)}</b> · ${gate ? 'drag along the Road' : `${Math.round(it.r)}° · drag to move`}`
       : `<b>${this.items.length}</b> placed · tap a model to drop it in the middle of the view`
   }
 
@@ -1196,6 +1217,7 @@ export class Editor {
       const s = this.snapOn ? SNAP_POS : 0.01
       it.x = snap(this.hit.x + this.drag.ox, s)
       it.z = snap(this.hit.z + this.drag.oz, s)
+      this.toRoad(it)
       this.placeObj(this.itemObjs[this.drag.idx], it)
       this.updateRing()
     } else if (e.pointerId === this.penId && this.edit) this.moveEdit(e.clientX, e.clientY)

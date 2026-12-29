@@ -33,3 +33,12 @@ export const BUILDING = {
   concrete: '#b3b3b8',
   snow: PALETTE.snow,
 } as const
+
+export const GATE = {
+  leg: '#33363e',
+  white: '#f3f3ef',
+  red: '#e0563f',
+  yellow: '#f0c945',
+  blue: BUILDING.blue,
+  green: '#4f9a5b',
+} as const

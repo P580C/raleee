@@ -6,6 +6,7 @@
  */
 import { BufferAttribute, BufferGeometry, Float32BufferAttribute, Group, LineBasicMaterial, LineLoop, Mesh } from 'three'
 import { assetById, type PlaceableAsset } from '../assets/catalogue'
+import { acrossRoad, ON_ROAD } from '../assets/onRoad'
 import { plant } from '../assets/planting'
 import { makeObstacle, type Obstacle } from '../sim/obstacles'
 import { groundHeight } from '../sim/ground'
@@ -21,6 +22,8 @@ interface Placement {
   y: number
   z: number
   yaw: number
+  /** Height of the ground under a point: legs of an asset on the Road reach down to it (over a valley). */
+  ground?: (x: number, z: number) => number
 }
 
 /** Many assets as one mesh. */
@@ -29,16 +32,18 @@ function mergedMesh(items: Placement[]): Mesh {
   const pos = new Float32Array(corners)
   const col = new Float32Array(corners)
   let at = 0
-  for (const { asset, x, y, z, yaw } of items) {
+  for (const { asset, x, y, z, yaw, ground } of items) {
     const p = asset.shape.positions
     const c = Math.cos(yaw)
     const s = Math.sin(yaw)
     col.set(asset.shape.colors, at)
     for (let i = 0; i < p.length; i += 3) {
       // Turned about +y, the same way as makeObstacle.
-      pos[at++] = x + p[i] * c + p[i + 2] * s
-      pos[at++] = y + p[i + 1]
-      pos[at++] = z - p[i] * s + p[i + 2] * c
+      const px = x + p[i] * c + p[i + 2] * s
+      const pz = z - p[i] * s + p[i + 2] * c
+      pos[at++] = px
+      pos[at++] = ground && p[i + 1] < 0 ? Math.min(y, ground(px, pz)) + p[i + 1] : y + p[i + 1]
+      pos[at++] = pz
     }
   }
   const g = new BufferGeometry()
@@ -63,13 +68,14 @@ export function buildScenery(
   const obstacles: Obstacle[] = []
   const stretches = new Map<number, Placement[]>()
   const g = makeGroundSample()
+  const under = (x: number, z: number) => groundHeight(track, x, z, g)
   const add = (asset: PlaceableAsset, x: number, z: number, yaw: number) => {
     // Stands on the ground under it: shaped ground, or else the height of the Road nearest to it.
-    const y = groundHeight(track, x, z, g)
+    const y = under(x, z)
     const key = Math.floor(g.s / STRETCH)
     let list = stretches.get(key)
     if (!list) stretches.set(key, (list = []))
-    list.push({ asset, x, y, z, yaw })
+    list.push({ asset, x, y, z, yaw, ground: asset.sits === 'road' ? under : undefined })
     for (const s of asset.solids) obstacles.push(makeObstacle(s.outline, s.top, x, y, z, yaw))
   }
   /** Not half over the edge of a step. */
@@ -84,7 +90,9 @@ export function buildScenery(
     const asset = assetById(it.m)
     if (!asset) continue // no longer in the catalogue
     placed.push({ x: it.x, z: it.z, r: asset.radius })
-    add(asset, it.x, it.z, (it.r * Math.PI) / 180)
+    // A gate stays square across the Road, even if the Road has moved a little since it was placed.
+    const at = (asset.sits === 'road' && acrossRoad(track, it.x, it.z, it.r, ON_ROAD)) || it
+    add(asset, at.x, at.z, (at.r * Math.PI) / 180)
   }
   if (opts.autoScenery !== false) {
     for (const p of plant(track, { seed: opts.seed, road: opts.road, placed })) {
