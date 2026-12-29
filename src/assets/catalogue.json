@@ -6,6 +6,7 @@
   {"id": "stack-red", "name": "Red stack", "recipe": "rockStack", "seed": 2, "settings": {"colour": "red"}},
   {"id": "stack-grey", "name": "Grey stack", "recipe": "rockStack", "seed": 6, "settings": {"height": 7, "colour": "grey"}},
   {"id": "sandy-boulders", "name": "Sandy Boulders", "recipe": "boulders", "seed": 1, "settings": {"size": 4, "count": 4, "height": 1, "rough": 0.24, "colour": "sand"}},
+  {"id": "small-sandy-rocks", "name": "Small Sandy Rocks", "recipe": "boulders", "seed": 1, "settings": {"size": 1.1, "count": 6, "height": 0.65, "rough": 0.04, "colour": "sand"}},
   {"id": "pine-tall", "name": "Tall pine", "recipe": "pine", "seed": 1, "settings": {"height": 13, "tiers": 4}},
   {"id": "pine-small", "name": "Small pine", "recipe": "pine", "seed": 4, "settings": {"height": 8}},
   {"id": "pine-snowy", "name": "Snowy pine", "recipe": "pine", "seed": 7, "settings": {"height": 11, "snow": 0.8}},
