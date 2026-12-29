@@ -242,13 +242,13 @@ export class Kit {
     this.solids.push({ xz, bottom: 0, top })
   }
 
-  /** A solid box standing on the ground, its middle at (x, z). */
-  solidBox(x: number, z: number, w: number, d: number, top: number): void {
-    this.solids.push({ xz: corners(x, z, w, d).flat(), bottom: 0, top })
+  /** A solid box, its middle at (x, z), standing on the ground unless it has a `bottom`. */
+  solidBox(x: number, z: number, w: number, d: number, top: number, bottom = 0): void {
+    this.solids.push({ xz: corners(x, z, w, d).flat(), bottom, top })
   }
 
   /** The finished asset. `centred` moves the middle of its footprint to the origin (what it turns about). */
-  finish(centred = false): { shape: Shape; solids: Solid[]; size: V3 } {
+  finish(centred = false): { shape: Shape; solids: Solid[]; size: V3; low: number } {
     const lo: V3 = [Infinity, Infinity, Infinity]
     const hi: V3 = [-Infinity, -Infinity, -Infinity]
     this.pos.forEach((v, i) => {
@@ -266,6 +266,7 @@ export class Kit {
       },
       solids: this.solids.map((s) => ({ outline: convexHull(s.xz.map((v, i) => v - (i % 2 ? dz : dx))), bottom: s.bottom, top: s.top })),
       size: [hi[0] - lo[0], hi[1], hi[2] - lo[2]],
+      low: lo[1],
     }
   }
 }

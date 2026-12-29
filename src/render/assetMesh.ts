@@ -48,7 +48,10 @@ export function assetThumb(a: Asset): string {
   scene.add(sun)
   const mesh = assetMesh(a)
   scene.add(mesh)
-  const [x, y, z] = a.size
+  const [x, , z] = a.size
+  // Show a bridge's supports too; feet that only reach into the ground don't matter.
+  const y = a.size[1] - a.low
+  mesh.position.y = -a.low
   const pitch = (35 * Math.PI) / 180
   // The picture must hold the footprint seen at an angle, and the height above it.
   const wide = Math.hypot(x, z)

@@ -114,7 +114,7 @@ function draw(): void {
     const wide = across + CAR_ROOM / 2 + 1
     // Keep them above the buttons along the bottom.
     const clear = h - bar.offsetHeight - 12
-    const half = Math.max((wide * clear) / w, across * 0.6 + asset.size[1] * 0.45 + 1, 7) / zoom
+    const half = Math.max((wide * clear) / w, across * 0.6 + tall() * 0.45 + 1, 7) / zoom
     cam.top = half
     cam.bottom = half - (2 * half * h) / clear
     cam.right = (half * w) / clear
@@ -122,7 +122,7 @@ function draw(): void {
     cam.updateProjectionMatrix()
     // Look at the middle of the pair: the car stands to the left of the asset.
     cam.position.copy(camHome).addScaledVector(SCREEN_RIGHT, -CAR_ROOM / 2)
-    cam.position.y += asset.size[1] * 0.5
+    cam.position.y += tall() * 0.5
     cam.updateMatrixWorld()
     lighting.update(-SCREEN_UP.x * 25, 0, -SCREEN_UP.z * 25, SCREEN_UP.x, SCREEN_UP.z)
     lighting.render()
@@ -130,6 +130,8 @@ function draw(): void {
 }
 /** Half the asset's width as the camera sees it, corner on (m). */
 const acrossScreen = () => (asset.size[0] + asset.size[2]) * 0.5 * Math.SQRT1_2
+/** Height of the asset as it stands here, supports and all (m). */
+const tall = () => asset.size[1] + holder.position.y
 /** From the asset's left edge to the car's far end (m). */
 const CAR_ROOM = 13
 const SCREEN_RIGHT = new Vector3(-SCREEN_UP.z, 0, SCREEN_UP.x)
@@ -143,6 +145,8 @@ function rebuild(): void {
   mesh = assetMesh(asset)
   lighting.prepareObject(mesh)
   holder.add(mesh)
+  // A bridge stands on its supports, as if over a valley.
+  holder.position.y = asset.low < -1 ? -asset.low : 0
 
   const v: number[] = []
   for (const s of asset.solids) {

@@ -184,12 +184,13 @@ export function buildGroundView(track: Track): Group | null {
       slab.tri(p[0], p[1], p[2], q[0], q[1] - SLAB_DEPTH, q[2], q[0], q[1], q[2], SLAB, 1, 0)
     }
   }
-  if (slab.pos.length) blocks.set(-1, slab)
+  const parts = [...blocks.values()]
+  if (slab.pos.length) parts.push(slab)
 
   const mat = groundMaterial()
   const group = new Group()
   group.name = 'ground'
-  for (const b of blocks.values()) {
+  for (const b of parts) {
     const geo = new BufferGeometry()
     geo.setAttribute('position', new BufferAttribute(new Float32Array(b.pos), 3))
     geo.setAttribute('color', new BufferAttribute(new Float32Array(b.col), 3))
