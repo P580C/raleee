@@ -15,3 +15,21 @@ export const ROCK = {
   grey: { side: '#7f838c', top: '#a6a9ae' },
   sand: { side: '#d29660', top: '#e6b683' },
 } as const
+
+/** Building colours, after the house, shops and offices in reference/map.jpg. */
+export const BUILDING = {
+  cream: '#e9dcbc',
+  white: '#eceae4',
+  blue: '#4d8fd0',
+  red: '#e0564f',
+  teal: '#3a7f7d',
+  glass: '#5fa9a8',
+  window: '#5d8db0',
+  door: '#6b4a3a',
+  brick: '#a9583f',
+  slate: '#5c6270',
+  roof: '#a9a5a6',
+  trim: '#cfd6d8',
+  concrete: '#b3b3b8',
+  snow: PALETTE.snow,
+} as const
