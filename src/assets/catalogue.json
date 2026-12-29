@@ -20,5 +20,7 @@
   {"id": "bus-shelter", "name": "Bus shelter", "recipe": "busShelter", "seed": 1, "settings": {}},
   {"id": "gate-start", "name": "Start gate", "recipe": "gate", "seed": 1, "settings": {"words": "start", "pattern": "stripes", "colour": "green"}},
   {"id": "gate-finish", "name": "Finish gate", "recipe": "gate", "seed": 2, "settings": {"words": "finish", "pattern": "chequers"}},
-  {"id": "gate-banner", "name": "Banner gate", "recipe": "gate", "seed": 3, "settings": {"beam": 1.8, "colour": "yellow"}}
+  {"id": "gate-banner", "name": "Banner gate", "recipe": "gate", "seed": 3, "settings": {"beam": 1.8, "colour": "yellow"}},
+  {"id": "bridge-stone", "name": "Stone bridge", "recipe": "stoneBridge", "seed": 1, "settings": {}},
+  {"id": "bridge-timber", "name": "Timber bridge", "recipe": "timberBridge", "seed": 2, "settings": {}}
 ]

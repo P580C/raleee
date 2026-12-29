@@ -8,11 +8,12 @@ import data from './catalogue.json'
 import { Kit, type Shape, type Solid, type V3 } from './kit'
 import { isChoice, TRIANGLE_LIMIT, type Group, type Recipe, type Settings } from './recipe'
 import { busShelter, house, office, shop } from './recipes/buildings'
+import { stoneBridge, timberBridge } from './recipes/bridges'
 import { gate } from './recipes/gates'
 import { boulders, rockStack } from './recipes/rocks'
 import { deadTree, pine, roundTree } from './recipes/trees'
 
-export const RECIPES: Record<string, Recipe> = { boulders, rockStack, pine, roundTree, deadTree, house, shop, office, busShelter, gate }
+export const RECIPES: Record<string, Recipe> = { boulders, rockStack, pine, roundTree, deadTree, house, shop, office, busShelter, gate, stoneBridge, timberBridge }
 
 export interface AssetEntry {
   id: string
@@ -31,8 +32,10 @@ export interface Asset {
   shape: Shape
   /** Solid parts (local x, z). Empty = drive straight through it. */
   solids: Solid[]
-  /** Width, height, depth (m). */
+  /** Width, height above the ground (or Road), depth (m). */
   size: V3
+  /** Height of its lowest corners: below 0 for the feet of something on the Road (see fitToRoad). */
+  low: number
 }
 
 /** Every setting of a recipe: the given values, or its defaults. */
@@ -75,10 +78,11 @@ const ROAD_HEIGHT = 4.5
 function clearsRoad(a: Asset): boolean {
   const p = a.shape.positions
   for (let i = 0; i < p.length; i += 9) {
-    if (Math.min(p[i + 1], p[i + 4], p[i + 7]) >= ROAD_HEIGHT) continue
+    if (Math.min(p[i + 1], p[i + 4], p[i + 7]) >= ROAD_HEIGHT || Math.max(p[i + 1], p[i + 4], p[i + 7]) < 0) continue
     if (Math.min(p[i], p[i + 3], p[i + 6]) < ROAD_WIDTH / 2 && Math.max(p[i], p[i + 3], p[i + 6]) > -ROAD_WIDTH / 2) return false
   }
   return a.solids.every((s) => {
+    if (s.top < 0) return true
     const xs = s.outline.filter((_, i) => i % 2 === 0)
     return Math.min(...xs) >= ROAD_WIDTH / 2 || Math.max(...xs) <= -ROAD_WIDTH / 2
   })

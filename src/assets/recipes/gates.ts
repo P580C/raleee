@@ -1,4 +1,5 @@
 import type { Kit, V3 } from '../kit'
+import { FOOT } from '../onRoad'
 import { BUILDING, GATE } from '../palette'
 import { recipe } from '../recipe'
 
@@ -14,8 +15,7 @@ const LETTERS: Record<string, { w: number; parts: [number, number, number, numbe
   T: { w: 3, parts: [[0, 4, 3, 1], [1, 0, 1, 4]] },
 }
 
-/** Legs start this far below the Road, so none float where it slopes. */
-const SUNK = -0.5
+const SUNK = -FOOT
 
 /** A flat patch on the front (`side` 1) or back (-1) of the beam, reading left to right from that side. */
 function patch(kit: Kit, side: number, z: number, x: number, y: number, w: number, h: number, colour: string): void {
@@ -49,7 +49,7 @@ export const gate = recipe({
       const w = kit.between(1.5, 1.8)
       const d = kit.between(2, 2.8)
       kit.box([x, SUNK, 0], [w, 0.7 - SUNK, d], BUILDING.concrete)
-      kit.solidBox(x, 0, w, d, s.height + s.beam)
+      kit.solidBox(x, 0, w, d, s.height + s.beam, SUNK)
     }
     kit.box([0, s.height, 0], [half * 2 + 0.4, s.beam, thick + 0.4], GATE[s.colour])
 

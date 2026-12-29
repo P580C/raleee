@@ -42,3 +42,11 @@ export const GATE = {
   blue: BUILDING.blue,
   green: '#4f9a5b',
 } as const
+
+export const BRIDGE = {
+  road: '#4f515b',
+  sand: { wall: '#c9b9a6', trim: '#d8cab8', pier: '#b09d88' },
+  grey: { wall: '#a9abb0', trim: '#bfc1c5', pier: '#8e9097' },
+  brown: { deck: '#7a5a44', post: '#8a6a4f', rail: '#a07c5c' },
+  pale: { deck: '#a58a68', post: '#b89c78', rail: '#cdb38f' },
+} as const

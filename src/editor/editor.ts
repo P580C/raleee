@@ -24,8 +24,9 @@ import type { CameraRig } from '../render/cameraRig'
 import { SCREEN_UP } from '../render/cameraRig'
 import type { Lighting } from '../render/lighting'
 import { assetById, CATALOGUE } from '../assets/catalogue'
-import { acrossRoad, ON_ROAD } from '../assets/onRoad'
+import { acrossRoad } from '../assets/onRoad'
 import { assetThumb, catalogueMesh } from '../render/assetMesh'
+import { disposeScenery, roadAssetMesh, roadSpot } from '../render/scenery'
 import { buildRoadOverlay, buildTrackView, disposeGroup } from '../render/trackView'
 import { drawRoad, type DrawnRoad } from '../sim/drawRoad'
 import {
@@ -346,6 +347,7 @@ export class Editor {
     this.el.style.display = 'none'
     this.host.scene.remove(this.group, this.sceneryGroup)
     this.clearGroup()
+    for (const obj of this.itemObjs) if (obj.userData.fitted) disposeScenery(obj)
     this.sceneryGroup.clear()
     this.itemObjs = []
     const cam = this.host.rig.camera
@@ -906,10 +908,7 @@ export class Editor {
     this.sceneryGroup.clear()
     this.itemObjs = []
     this.items.forEach((it) => {
-      const s = assetById(it.m)
       const obj = new Group()
-      if (s) obj.add(catalogueMesh(s))
-      this.host.lighting.prepareObject(obj)
       this.placeObj(obj, it)
       this.sceneryGroup.add(obj)
       this.itemObjs.push(obj)
@@ -923,22 +922,36 @@ export class Editor {
     return groundHeight(this.track, x, z, this.gs)
   }
 
-  /** A gate stands across the Road, not just anywhere. */
+  /** Gates and bridges stand across the Road, not just anywhere. */
   private onRoad(it: SceneryItem): boolean {
     return !!this.track && assetById(it.m)?.sits === 'road'
   }
 
-  /** Move a gate to the nearest place across the Road. */
+  /** Move a gate or bridge to the nearest place across the Road. */
   private toRoad(it: SceneryItem): void {
-    const at = this.onRoad(it) && acrossRoad(this.track!, it.x, it.z, it.r)
+    const at = this.onRoad(it) && acrossRoad(this.track!, it.x, it.z, it.r, Infinity, assetById(it.m)!.size[2])
     if (at) Object.assign(it, { x: at.x, z: at.z, r: at.r })
   }
 
   private placeObj(obj: Group, it: SceneryItem): void {
     // As the race places it (buildScenery).
-    const at = (this.onRoad(it) && acrossRoad(this.track!, it.x, it.z, it.r, ON_ROAD)) || it
-    obj.position.set(at.x, this.groundAt(at.x, at.z), at.z)
-    obj.rotation.set(0, (at.r * Math.PI) / 180, 0)
+    const asset = assetById(it.m)
+    if (!asset) return // no longer in the catalogue
+    const spot = this.track && roadSpot(this.track, asset, it)
+    if (spot || obj.userData.fitted || !obj.children.length) {
+      if (obj.userData.fitted) disposeScenery(obj)
+      obj.clear()
+      obj.userData.fitted = !!spot
+      obj.add(spot ? roadAssetMesh(this.track!, asset, spot) : catalogueMesh(asset))
+      this.host.lighting.prepareObject(obj)
+    }
+    if (spot) {
+      obj.position.set(0, 0, 0)
+      obj.rotation.set(0, 0, 0)
+      return
+    }
+    obj.position.set(it.x, this.groundAt(it.x, it.z), it.z)
+    obj.rotation.set(0, (it.r * Math.PI) / 180, 0)
   }
 
   private updateRing(): void {

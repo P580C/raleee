@@ -234,7 +234,9 @@ function collideObstacles(s: CarState, track: Track): void {
   for (let c = 0; c < 2; c++) {
     const off = c === 0 ? T.carCircleOffset : -T.carCircleOffset
     for (let i = 0; i < obstacles.length; i++) {
-      if (s.y <= obstacles[i].top - 0.2) bounceOff(s, obstacles[i], fx, fz, off) // else airborne over it
+      // Not when airborne over it, nor when passing under it (a bridge).
+      const o = obstacles[i]
+      if (s.y <= o.top - 0.2 && s.y + CAR_HEIGHT > o.base) bounceOff(s, o, fx, fz, off)
     }
     // Rock sides of shaped ground: any cell standing higher than the car can climb.
     if (ground) {
@@ -243,6 +245,9 @@ function collideObstacles(s: CarState, track: Track): void {
     }
   }
 }
+
+/** Room a car needs to pass under something (m). */
+const CAR_HEIGHT = 2.6
 
 /** Rock walls by one of the car's circles (reused). */
 const walls: Obstacle[] = []
