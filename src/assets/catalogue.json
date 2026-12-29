@@ -18,6 +18,7 @@
   {"id": "house-cream", "name": "Cream house", "recipe": "house", "seed": 1, "settings": {}},
   {"id": "house-snowy", "name": "Snowy house", "recipe": "house", "seed": 4, "settings": {"walls": "blue", "roof": "snow"}},
   {"id": "house-tall", "name": "Tall house", "recipe": "house", "seed": 6, "settings": {"depth": 9, "floors": 2, "walls": "white", "roof": "slate"}},
+  {"id": "blue-tall-snow-house", "name": "Blue Tall Snow House", "recipe": "house", "seed": 1, "settings": {"width": 7.5, "floors": 3, "pitch": 5.25, "walls": "blue", "roof": "snow"}},
   {"id": "shop-red", "name": "Red shop", "recipe": "shop", "seed": 2, "settings": {}},
   {"id": "shop-blue", "name": "Blue shop", "recipe": "shop", "seed": 5, "settings": {"width": 15, "units": 2, "colour": "blue"}},
   {"id": "office-block", "name": "Office block", "recipe": "office", "seed": 3, "settings": {}},
