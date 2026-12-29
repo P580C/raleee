@@ -10,6 +10,7 @@ const SHIPPED = [
   'gate-start', 'gate-finish', 'gate-banner', 'bridge-stone', 'bridge-timber', 'tall-snow-pine', 'very-tall-snow-pine',
   'sandy-boulders', 'small-sandy-rocks', 'large-rock-stack', 'blue-tall-snow-house',
   'red-small-tall-snow-house', 'red-small-tall-house', 'large-dead-tree',
+  'tall-timber-bridge',
 ]
 
 describe('asset catalogue', () => {

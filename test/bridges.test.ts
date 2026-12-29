@@ -8,7 +8,9 @@ import { parsePieces, piecesToTrackData, type PieceTrackData } from '../src/sim/
 import { makeGroundSample, Track } from '../src/sim/track'
 import { CarState, placeCar, SIM_DT, stepCar } from '../src/sim/vehicle'
 
-const BRIDGES = ['bridge-stone', 'bridge-timber']
+const BRIDGES = ['bridge-stone', 'bridge-timber', 'tall-timber-bridge']
+/** Highest a side may stand above the Road: its rail or wall, and a little for a slope. */
+const SIDE_TOP: Record<string, number> = { 'tall-timber-bridge': 2.3 }
 // Heading 0 = +z: the start line is at the origin and the Road runs up the z axis.
 const stage = (src: string): PieceTrackData => ({ format: 'pieces', name: 't', heading: 0, pieces: parsePieces(src) })
 const build = (d: PieceTrackData) => new Track(piecesToTrackData(d))
@@ -86,7 +88,7 @@ describe.each(BRIDGES)('%s', (m) => {
           if (o.top < o.base + 0.2) continue
           t.query(o.cx, o.cz, -1, g)
           if (o.top < g.height) continue // a support, under the Road
-          expect(o.top - g.height).toBeLessThan(1.6)
+          expect(o.top - g.height).toBeLessThan(SIDE_TOP[m] ?? 1.6)
           for (let k = 0; k < o.n; k++) {
             t.query(o.pts[k * 2], o.pts[k * 2 + 1], g.idx, g)
             expect(g.offDist, `${src} at ${i}`).toBeGreaterThan(0.3)

@@ -31,5 +31,6 @@
   {"id": "gate-finish", "name": "Finish gate", "recipe": "gate", "seed": 2, "settings": {"words": "finish", "pattern": "chequers"}},
   {"id": "gate-banner", "name": "Banner gate", "recipe": "gate", "seed": 3, "settings": {"beam": 1.8, "colour": "yellow"}},
   {"id": "bridge-stone", "name": "Stone bridge", "recipe": "stoneBridge", "seed": 1, "settings": {}},
-  {"id": "bridge-timber", "name": "Timber bridge", "recipe": "timberBridge", "seed": 2, "settings": {}}
+  {"id": "bridge-timber", "name": "Timber bridge", "recipe": "timberBridge", "seed": 2, "settings": {}},
+  {"id": "tall-timber-bridge", "name": "Tall Timber Bridge", "recipe": "timberBridge", "seed": 1, "settings": {"supports": 7.5, "rail": 2}}
 ]
