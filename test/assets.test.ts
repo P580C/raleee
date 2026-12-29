@@ -7,7 +7,8 @@ const SHIPPED = [
   'boulder-red', 'boulder-grey', 'rocks-red', 'rocks-grey', 'stack-red', 'stack-grey',
   'pine-tall', 'pine-small', 'pine-snowy', 'tree-round', 'tree-dead',
   'house-cream', 'house-snowy', 'house-tall', 'shop-red', 'shop-blue', 'office-block', 'office-small', 'bus-shelter',
-  'gate-start', 'gate-finish', 'gate-banner', 'bridge-stone', 'bridge-timber',
+  'gate-start', 'gate-finish', 'gate-banner', 'bridge-stone', 'bridge-timber', 'tall-snow-pine', 'very-tall-snow-pine',
+  'sandy-boulders',
 ]
 
 describe('asset catalogue', () => {
