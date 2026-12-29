@@ -17,8 +17,12 @@ What the **Road** is made of at any point: tarmac, dirt or sand. Each handles di
 _Avoid_: Gravel, mud, terrain, grass (never a racing surface)
 
 **Off-road**:
-The endless pure-white landscape beside the road. You can drive on it, but more than one car's width from the road it slows you down. It is never a **Surface**.
+The endless pure-white landscape beside the road, or grass where there is **Shaped ground**. You can drive on it, but more than one car's width from the road it slows you down. It is never a **Surface**.
 _Avoid_: Grass, verge
+
+**Shaped ground**:
+**Off-road** lifted or pushed into flat steps in the editor, with cut red rock sides (some sheer, some sloping) and grass tops. Rock sides stop a car like **Scenery**; an edge is a drop. It never moves or narrows the **Road**, which can run above a valley.
+_Avoid_: Terrain, mound, slope
 
 **Scenery**:
 Any asset beside the **Road**, placed in the editor or planted automatically: rocks, trees, buildings, **Islands**, signs, props. Its solid parts stop a car; a tree's is only its trunk.

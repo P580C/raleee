@@ -17,7 +17,7 @@ import { CELL, PUDDLE_LEVEL, PUDDLE_PATCH, PUDDLE_SEED } from '../sim/puddles'
 import { matte } from './materials'
 
 /** How wet every Road is, 0..1 (shared by all Road materials). */
-const wetUniform = { value: 0 }
+export const wetUniform = { value: 0 }
 export function setRoadWet(v: number): void {
   wetUniform.value = v
 }

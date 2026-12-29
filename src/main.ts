@@ -688,6 +688,14 @@ if (debug)
     get free() {
       return free
     },
+    /** Put the car on the Road `s` metres past the start line (looking at part of a Stage). */
+    jump(s: number) {
+      let i = track.startIdx
+      while (i < track.n - 1 && track.ps[i] < track.ps[track.startIdx] + s) i++
+      placeCar(curr, track, i)
+      prev.copyFrom(curr)
+      rig.snap(curr.x, curr.y, curr.z)
+    },
     /** Free Roam: jump `m` metres along the Road. */
     roamJump(m: number) {
       if (!free) return

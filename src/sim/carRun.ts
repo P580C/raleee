@@ -14,23 +14,27 @@ const MIN_CHECKPOINTS = 2
 const CROSS_WINDOW = 40
 const FALL_RESET = 1.0
 const STUCK_RESET = 1.5
+/** Down on ground this far below the Road (m) for this long (s): rock sides are solid, so there is no way up. */
+const PIT_DEPTH = 1.25
+const PIT_RESET = 4
 /** An auto-reset steps the car back this many Road samples (~m), so it never lands on a ramp lip. */
 const RESET_STEP_BACK = 4
 
 /**
  * When a car needs putting back on the Road: fallen off (or below the ground) for a moment, stuck with the
- * throttle held, or (optionally) far from the Road for a moment.
+ * throttle held, down in a valley below the Road, or (optionally) far from the Road for a moment.
  */
 export class ResetWatch {
   private fallT = 0
   private stuckT = 0
   private farT = 0
+  private pitT = 0
 
   /** `farFrom`: metres from the centreline beyond which the car is put back (Infinity = never). */
   constructor(private readonly farFrom = Infinity) {}
 
   clear(): void {
-    this.fallT = this.stuckT = this.farT = 0
+    this.fallT = this.stuckT = this.farT = this.pitT = 0
   }
 
   /** Called every sim step after stepCar; true when the car should be reset now. */
@@ -38,7 +42,8 @@ export class ResetWatch {
     this.fallT = !s.onIsland || s.y < s.groundY - 1.5 ? this.fallT + dt : 0
     this.stuckT = c.throttle > 0.5 && s.speed < 1.5 && s.grounded ? this.stuckT + dt : 0
     this.farT = Math.abs(s.lateral) > this.farFrom ? this.farT + dt : 0
-    if (this.fallT > FALL_RESET || this.stuckT > STUCK_RESET || this.farT > FALL_RESET || s.y < -40) {
+    this.pitT = s.grounded && s.belowRoad > PIT_DEPTH ? this.pitT + dt : 0
+    if (this.pitT > PIT_RESET || this.fallT > FALL_RESET || this.stuckT > STUCK_RESET || this.farT > FALL_RESET || s.y < -40) {
       this.clear()
       return true
     }

@@ -9,6 +9,9 @@
  * ROUNDABOUT: press on the Road to see one there, slide it along, let go to place it. Tap one to take it away
  * (all three in src/sim/roadEdit.ts).
  *
+ * GROUND: brush the ground beside the Road up or down a level at a time, or flat again (src/sim/ground.ts). Each
+ * stroke moves the ground it covers by one step, and never moves the Road.
+ *
  * SCENERY: place assets from the catalogue (src/assets/catalogue.json). Tap one to drop it in the middle of the view; tap a
  * placed model to select it, drag it to move it, rotate, duplicate or delete it.
  *
@@ -34,7 +37,8 @@ import {
   type PieceLayout,
   type PieceTrackData,
 } from '../sim/pieces'
-import { jointHeights, liftRoad, paintRoad, pieceNear, removeRoundabout, stampRoundabout, type Stamp } from '../sim/roadEdit'
+import { jointHeights, liftRoad, paintRoad, pieceNear, removeRoundabout, rotateStage, stampRoundabout, type Stamp } from '../sim/roadEdit'
+import { cellsUnder, groundHeight, MAX_LEVEL, readGround, shapeGround, type GroundOp } from '../sim/ground'
 import { makeGroundSample, roadSurface, SURFACES, Track, type SceneryItem, type SurfaceName } from '../sim/track'
 import { deleteUserTrack, findTrack, isPieceTrack, listTracks, saveUserTrack } from '../tracks/registry'
 import { escapeHtml } from '../ui/menu'
@@ -62,13 +66,25 @@ const SNAP_POS = 1
 const SNAP_ROT = 15
 
 /** The toolbar. With no tool picked, dragging moves the view. */
-type Tool = 'draw' | 'lift' | 'paint' | 'stamp' | 'scenery'
+type Tool = 'draw' | 'lift' | 'paint' | 'stamp' | 'ground' | 'scenery'
 const TOOLS: { id: Tool; label: string }[] = [
   { id: 'draw', label: 'DRAW' },
   { id: 'lift', label: 'ELEVATION' },
   { id: 'paint', label: 'SURFACE' },
   { id: 'stamp', label: 'ROUNDABOUT' },
+  { id: 'ground', label: 'GROUND' },
   { id: 'scenery', label: 'SCENERY' },
+]
+/** Ground brush: what it does, and how wide it is (radius, m). */
+const GROUND_OPS: { id: GroundOp; label: string }[] = [
+  { id: 'lift', label: 'LIFT' },
+  { id: 'push', label: 'PUSH' },
+  { id: 'flatten', label: 'FLATTEN' },
+]
+const GROUND_SIZES = [
+  { r: 5, label: 'SMALL' },
+  { r: 12, label: 'MEDIUM' },
+  { r: 24, label: 'LARGE' },
 ]
 /** Elevation: how many pieces either side rise with the one you drag. */
 const SPREADS = [
@@ -139,6 +155,10 @@ export class Editor {
   private drag: { idx: number; ox: number; oz: number; moved: boolean } | null = null
   // Drawing
   private spread = 1
+  private groundOp: GroundOp = 'lift'
+  private groundSize = 12
+  /** The brush's outline on the ground. */
+  private readonly brush: LineLoop
   /** Painting or lifting under way: the Stage as it was, and what the pointer has hold of. */
   private edit:
     | { kind: 'paint'; before: string; s: number; changed: boolean }
@@ -155,6 +175,19 @@ export class Editor {
         /** Taking one away instead of placing one. */
         remove: boolean
         stamp: Stamp | null
+      }
+    | {
+        kind: 'ground'
+        before: string
+        /** The Stage as it was: what each cell moves from. */
+        track: Track
+        /** Height the brush slides along (m), so the ground moving under it doesn't throw it off. */
+        h: number
+        x: number
+        z: number
+        /** Cells this stroke has moved, once each. */
+        done: Set<number>
+        changed: boolean
       }
     | null = null
   /** The Road has changed under the pointer and needs drawing again. */
@@ -173,6 +206,7 @@ export class Editor {
   private readonly plane = new Plane(new Vector3(0, 1, 0), 0)
   private readonly hit = new Vector3()
   private readonly gs = makeGroundSample()
+  private hitHeight = 0
 
   constructor(
     parent: HTMLElement,
@@ -232,6 +266,9 @@ export class Editor {
     ringGeo.setAttribute('position', new Float32BufferAttribute(ringPts, 3))
     this.ring = new LineLoop(ringGeo, new LineBasicMaterial({ color: SEL_COLOR, depthTest: false, transparent: true }))
     this.ring.renderOrder = 6
+    this.brush = new LineLoop(ringGeo, new LineBasicMaterial({ color: LINE_COLOR, depthTest: false, transparent: true }))
+    this.brush.renderOrder = 6
+    this.brush.visible = false
 
     const c = host.canvas
     c.addEventListener('pointerdown', (e) => this.down(e))
@@ -364,6 +401,14 @@ export class Editor {
         this.spread = Number(v)
         this.renderBar()
         return
+      case 'groundOp':
+        this.groundOp = v as GroundOp
+        this.renderBar()
+        return
+      case 'groundSize':
+        this.groundSize = Number(v)
+        this.renderBar()
+        return
       case 'trim':
         if (this.sel >= this.data.pieces.length - 1) return
         this.change(() => (this.data.pieces = this.data.pieces.slice(0, this.sel + 1)))
@@ -433,7 +478,7 @@ export class Editor {
         return
       case 'rotate':
         this.moreEl.style.display = 'none'
-        this.change(() => (this.data.heading = (this.data.heading + 45) % 360))
+        this.change(() => (this.data = rotateStage(this.data)))
         this.fit()
         return
       case 'more':
@@ -462,6 +507,7 @@ export class Editor {
           const scenery = Array.isArray(d.scenery)
             ? d.scenery.filter((s) => s && typeof s.m === 'string' && isFinite(s.x) && isFinite(s.z)).map((s) => ({ m: s.m, x: +s.x, z: +s.z, r: +s.r || 0 }))
             : []
+          const ground = readGround(d.ground)
           this.change(() => {
             this.data = {
               format: 'pieces',
@@ -469,6 +515,7 @@ export class Editor {
               heading: Number(d.heading) || 225,
               pieces: explicitSurfaces(d.pieces),
               scenery,
+              ...(ground ? { ground } : {}),
               ...(d.autoScenery === false ? { autoScenery: false } : {}),
             }
             this.sel = this.data.pieces.length - 1
@@ -671,9 +718,54 @@ export class Editor {
     this.data = ed.stamp ? { ...ed.data, pieces: ed.stamp.pieces } : ed.data
   }
 
+  /** Start brushing the ground under a screen point. */
+  private startGround(x: number, y: number): boolean {
+    if (!this.track || !this.screenToGround(x, y)) return false
+    const before = JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel })
+    this.edit = { kind: 'ground', before, track: this.track, h: this.hitHeight, x: this.hit.x, z: this.hit.z, done: new Set(), changed: false }
+    this.brushTo(this.hit.x, this.hit.z)
+    return true
+  }
+
+  private brushTo(x: number, z: number): void {
+    const ed = this.edit
+    if (ed?.kind !== 'ground') return
+    this.showBrush(x, ed.h, z)
+    // Fill in between two pointer positions.
+    const steps = Math.max(1, Math.ceil(Math.hypot(x - ed.x, z - ed.z) / Math.max(4, this.groundSize / 2)))
+    const fresh: number[] = []
+    for (let k = 1; k <= steps; k++) {
+      const f = k / steps
+      for (const key of cellsUnder(this.data.ground, ed.x + (x - ed.x) * f, ed.z + (z - ed.z) * f, this.groundSize)) {
+        if (ed.done.has(key)) continue
+        ed.done.add(key)
+        fresh.push(key)
+      }
+    }
+    ed.x = x
+    ed.z = z
+    if (!fresh.length) return
+    const ground = shapeGround(this.data.ground, ed.track, fresh, this.groundOp)
+    if (JSON.stringify(ground) === JSON.stringify(this.data.ground)) return
+    this.data = { ...this.data, ground }
+    if (!ground) delete this.data.ground
+    ed.changed = true
+    this.stale = true
+  }
+
+  private showBrush(x: number, y: number, z: number): void {
+    this.brush.visible = true
+    this.brush.position.set(x, y + 0.2, z)
+    this.brush.scale.set(this.groundSize, 1, this.groundSize)
+  }
+
   private moveEdit(x: number, y: number): void {
     const ed = this.edit
     if (!ed) return
+    if (ed.kind === 'ground') {
+      if (this.screenToPlane(x, y, ed.h)) this.brushTo(this.hit.x, this.hit.z)
+      return
+    }
     if (ed.kind === 'stamp') {
       if (ed.remove || !this.screenToGround(x, y)) return
       ed.track.query(this.hit.x, this.hit.z, -1, this.gs)
@@ -727,7 +819,7 @@ export class Editor {
     if (this.stale) this.fitStamp()
     this.edit = null
     this.stale = false
-    if (ed.kind === 'paint' ? ed.changed : ed.kind === 'lift' ? ed.levels !== 0 : ed.remove || ed.stamp) {
+    if (ed.kind === 'paint' || ed.kind === 'ground' ? ed.changed : ed.kind === 'lift' ? ed.levels !== 0 : ed.remove || ed.stamp) {
       if (ed.kind === 'stamp') this.sel = this.data.pieces.length - 1
       this.pushSnapshot(ed.before)
       this.persist()
@@ -741,7 +833,7 @@ export class Editor {
   private clearGroup(): void {
     for (const c of [...this.group.children]) {
       this.group.remove(c)
-      if (c !== this.marker && c !== this.ring && c !== this.preview) disposeGroup(c)
+      if (c !== this.marker && c !== this.ring && c !== this.preview && c !== this.brush) disposeGroup(c)
     }
   }
 
@@ -769,7 +861,8 @@ export class Editor {
       this.marker.position.set(at.x + Math.sin(h) * 3, at.e + 2, at.z + Math.cos(h) * 3)
       this.marker.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(Math.sin(h), 0, Math.cos(h)))
       this.group.add(this.marker)
-    } else if (this.tool === 'lift') {
+    } else if (this.tool === 'ground') this.group.add(this.brush)
+    else if (this.tool === 'lift') {
       // Height is hard to see from this camera: tint raised Road amber and lowered Road blue, deeper with height.
       const hs = jointHeights(this.data.pieces)
       this.data.pieces.forEach((_, i) => {
@@ -821,8 +914,7 @@ export class Editor {
 
   private groundAt(x: number, z: number): number {
     if (!this.track) return 0
-    this.track.query(x, z, -1, this.gs)
-    return this.gs.height
+    return groundHeight(this.track, x, z, this.gs)
   }
 
   private placeObj(obj: Group, it: SceneryItem): void {
@@ -876,6 +968,11 @@ export class Editor {
         const h = (hs[ed.piece] + hs[ed.piece + 1]) / 2
         hint = `Height ${h > 0 ? '+' : ''}${h.toFixed(1)} m`
       }
+    } else if (this.tool === 'ground') {
+      this.attrsEl.innerHTML =
+        `<div class="ed-chips">${GROUND_OPS.map((o) => `<button data-a="groundOp" data-v="${o.id}" class="chip ${this.groundOp === o.id ? 'on' : ''}">${o.label}</button>`).join('')}</div>` +
+        `<div class="ed-chips">${GROUND_SIZES.map((o) => `<button data-a="groundSize" data-v="${o.r}" class="chip ${this.groundSize === o.r ? 'on' : ''}">${o.label}</button>`).join('')}</div>`
+      hint = { lift: 'Drag to lift the ground a step', push: 'Drag to push the ground down a step', flatten: 'Drag to flatten the ground' }[this.groundOp]
     } else {
       this.attrsEl.innerHTML = ''
       if (this.tool === 'stamp') {
@@ -986,18 +1083,38 @@ export class Editor {
 
   // ── Pointer ──────────────────────────────────────────
 
-  /** Where a screen point meets the ground (following the road's height). False if it misses. */
+  /** Where a screen point meets the level plane at height `h`. */
+  private screenToPlane(x: number, y: number, h: number): boolean {
+    const r = this.host.canvas.getBoundingClientRect()
+    this.ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1)
+    this.ray.setFromCamera(this.ndc, this.host.rig.camera)
+    this.plane.constant = -h
+    return this.ray.ray.intersectPlane(this.plane, this.hit) !== null
+  }
+
+  /** Where a screen point meets the ground or Road (its height goes in hitHeight). False if it misses. */
   private screenToGround(x: number, y: number): boolean {
     const r = this.host.canvas.getBoundingClientRect()
     this.ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1)
     this.ray.setFromCamera(this.ndc, this.host.rig.camera)
+    if (this.track?.ground) {
+      // Steps can hide what is behind them: come down the line of sight until it goes underground.
+      const top = MAX_LEVEL * LEVEL
+      for (let h = Math.max(top, ...this.track.pe.filter((_, i) => i % 20 === 0)); h > -top - 1; h -= LEVEL / 4) {
+        this.plane.constant = -h
+        if (!this.ray.ray.intersectPlane(this.plane, this.hit)) return false
+        this.hitHeight = this.groundAt(this.hit.x, this.hit.z)
+        if (this.hitHeight >= h) return true
+      }
+      return true
+    }
     let h = 0
     for (let k = 0; k < 3; k++) {
       this.plane.constant = -h
       if (!this.ray.ray.intersectPlane(this.plane, this.hit)) return false
       if (!this.track) return true
       this.track.query(this.hit.x, this.hit.z, -1, this.gs)
-      h = this.gs.height
+      h = this.hitHeight = this.gs.height
     }
     return true
   }
@@ -1038,6 +1155,8 @@ export class Editor {
         this.penId = e.pointerId
       } else if (this.tool === 'stamp') {
         if (this.startStamp(e.clientX, e.clientY)) this.penId = e.pointerId
+      } else if (this.tool === 'ground') {
+        if (this.startGround(e.clientX, e.clientY)) this.penId = e.pointerId
       } else if (this.tool === 'paint' || this.tool === 'lift') {
         // On the Road the tool takes hold; anywhere else pans.
         const s = this.roadAt(e.clientX, e.clientY)
@@ -1062,6 +1181,9 @@ export class Editor {
 
   private move(e: PointerEvent): void {
     const p = this.ptrs.get(e.pointerId)
+    if (this.active && !p && this.tool === 'ground' && e.pointerType === 'mouse' && this.screenToGround(e.clientX, e.clientY)) {
+      this.showBrush(this.hit.x, this.hitHeight, this.hit.z)
+    }
     if (!this.active || !p) return
     if (this.drag && this.ptrs.size === 1) {
       if (!this.drag.moved && Math.hypot(e.clientX - p.sx, e.clientY - p.sy) < 6) return
@@ -1117,6 +1239,7 @@ export class Editor {
         if (e.type === 'pointercancel') this.cancelStroke()
         else if (this.stroke) this.endStroke()
         else this.endEdit()
+        if (e.pointerType !== 'mouse') this.brush.visible = false
         return
       }
     }
