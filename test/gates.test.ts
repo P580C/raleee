@@ -109,7 +109,7 @@ describe('gates', () => {
     for (const e of entries) {
       const t = new Track(trackDataOf(e))
       const { scenery } = e.source
-      expect(scenery!.map((it) => it.m).filter((m) => !m.startsWith('crowd'))).toEqual(['gate-start', 'gate-finish'])
+      expect(scenery!.map((it) => it.m)).toEqual(['gate-start', 'gate-finish'])
       for (const [k, i] of [t.startIdx, t.finishIdx].entries()) {
         const { x, z, r } = scenery![k]
         expect(Math.hypot(x - t.px[i], z - t.pz[i])).toBeLessThan(0.05)

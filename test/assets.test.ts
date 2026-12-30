@@ -17,7 +17,6 @@ const SHIPPED = [
   'village-house', 'village-house-small', 'village-house-long', 'village-house-annex', 'village-house-corner',
   'village-church', 'village-chapel', 'village-hall', 'stone-wall', 'stone-wall-corner', 'fence', 'fence-corner',
   'tree-village-green', 'tree-village-olive', 'tree-village-small', 'bush-green', 'bush-olive',
-  'crowd', 'crowd-small', 'crowd-line',
 ]
 
 describe('asset catalogue', () => {
@@ -29,9 +28,7 @@ describe('asset catalogue', () => {
 
   it.each(CATALOGUE.map((e) => [e.name, e] as const))('%s is ready to ship', (_, e) => {
     expect(assetProblems(e)).toEqual([])
-    // Everything can be hit, except people.
-    const a = buildAsset(e)
-    expect(a.solids.length > 0).toBe(a.group !== 'crowds')
+    expect(buildAsset(e).solids.length).toBeGreaterThan(0)
   })
 
   it('builds the same shape from the same seed, and another from another', () => {

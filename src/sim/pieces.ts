@@ -40,6 +40,8 @@ export interface PieceTrackData {
   ground?: GroundData
   /** Plant rocks and trees along the Road (default true). */
   autoScenery?: boolean
+  /** Everyone in the painted Crowds: x, z, x, z, ... (src/sim/crowd.ts). */
+  crowd?: number[]
 }
 
 export interface PieceSpec {
@@ -300,6 +302,7 @@ export function piecesToTrackData(data: PieceTrackData): TrackData {
     scenery: data.scenery,
     autoScenery: data.autoScenery,
     ground: data.ground,
+    crowd: data.crowd,
     name: data.name,
     width: data.width ?? DEFAULTS.width,
     verge: data.verge ?? DEFAULTS.verge,

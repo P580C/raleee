@@ -3,6 +3,8 @@
  * for the cars (no obstacle, no slowing down), so a run is the same with or without them; and a car never
  * touches one, because anyone the running didn't save is moved out of its way (keepClear).
  *
+ * They are painted in the editor (paintCrowd) and stored one by one, as x, z pairs in the Stage's `crowd`.
+ *
  * Pure: no three.js. Stepped once per drawn frame, since only what is seen matters.
  */
 import { DECK_EDGE } from './ground'
@@ -38,7 +40,7 @@ export interface CrowdCar {
   vz: number
 }
 
-/** Someone's place on the ground: where the editor put them, and which way they face. */
+/** Someone's place on the ground, and which way they face there (radians about +y). */
 export interface Spot {
   x: number
   z: number
@@ -92,18 +94,15 @@ export class Crowds {
   readonly people: Person[] = []
   private readonly groups: Group[] = []
 
-  /** `spots`: one list per Crowd. Build it once the Track has its obstacles. */
+  /** `crowd`: everyone's x, z. Build it once the Track has its obstacles. */
   constructor(
     private readonly track: Track,
-    spots: Spot[][],
+    crowd: readonly number[],
     private readonly rand: () => number = Math.random,
   ) {
-    for (const list of spots) {
-      if (!list.length) continue
-      const people = list.map((s) => this.person(s))
-      this.people.push(...people)
-      this.groups.push({ x: list.reduce((n, s) => n + s.x, 0) / list.length, z: list.reduce((n, s) => n + s.z, 0) / list.length, people })
-    }
+    const minds = Array.from({ length: crowd.length >> 1 }, (_, i) => this.person(crowd[i * 2], crowd[i * 2 + 1]))
+    this.people.push(...minds)
+    for (const c of groupPeople(crowd)) this.groups.push({ x: crowd[c[0] * 2], z: crowd[c[0] * 2 + 1], people: c.map((i) => minds[i]) })
     this.reset()
   }
 
@@ -141,11 +140,13 @@ export class Crowds {
     }
   }
 
-  private person(s: Spot): Mind {
+  private person(x: number, z: number): Mind {
     const t = this.track
-    t.query(s.x, s.z, -1, g)
+    t.query(x, z, -1, g)
     const { idx, height, offDist } = g
     const half = t.width / 2
+    // Watching for the cars coming.
+    const s: Spot = { x, z, turn: t.headingAt(idx) + Math.PI + (this.rand() - 0.5) * 1.2 }
     /** A place to stand beside the Road: level with it, off every bit of it and clear of Scenery. */
     const beside = (way: number): Spot | null => {
       const extra = this.rand() * 2.5
@@ -160,8 +161,8 @@ export class Crowds {
       return null
     }
     return {
-      x: s.x, y: height, z: s.z, heading: s.turn, speed: 0, stride: this.rand() * 3, cheer: 0,
-      onRoad: false, placed: s, homeX: s.x, homeZ: s.z, placedOnRoad: offDist < 0.5, sides: [beside(-1), beside(1)],
+      x, y: height, z, heading: s.turn, speed: 0, stride: this.rand() * 3, cheer: 0,
+      onRoad: false, placed: s, homeX: x, homeZ: z, placedOnRoad: offDist < 0.5, sides: [beside(-1), beside(1)],
       react: REACT_MIN + this.rand() * (REACT_MAX - REACT_MIN), vx: 0, vz: 0, side: -1, wait: 0, patience: 2.5 + this.rand() * 2.5, idx,
     }
   }
@@ -323,4 +324,77 @@ export function touches(p: { x: number; z: number }, c: CrowdCar): boolean {
   const dx = p.x - c.x
   const dz = p.z - c.z
   return Math.abs(dx * s + dz * k) < CLEAR_AHEAD && Math.abs(dz * s - dx * k) < CLEAR_SIDE
+}
+
+// ── Painting ───────────────────────────────────────────
+
+/** Most people a Stage can hold. */
+export const MOST_PEOPLE = 400
+/** People stand about this far apart (m), and never closer than CLOSEST. */
+const PEOPLE_GAP = 2.4
+const CLOSEST = 1.5
+/** Within this of each other (m) people belong together, up to a Crowd this far across. */
+const TOGETHER = 6
+const CROWD_REACH = 18
+
+/** 0..1, always the same for the same three whole numbers. */
+export function hash(i: number, j: number, k: number): number {
+  let h = Math.imul(i, 0x27d4eb2d) ^ Math.imul(j, 0x165667b1) ^ Math.imul(k, 0x9e3779b1)
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b)
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35)
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296
+}
+
+/**
+ * Stand people under a round brush. Their places are fixed in the world, so going over the same ground again
+ * adds nobody. Returns the same list when there is nobody to add.
+ */
+export function paintCrowd(crowd: number[], x: number, z: number, r: number): number[] {
+  const out = [...crowd]
+  const cell = PEOPLE_GAP
+  for (let j = Math.floor((z - r) / cell); j <= Math.floor((z + r) / cell); j++) {
+    for (let i = Math.floor((x - r) / cell); i <= Math.floor((x + r) / cell); i++) {
+      if (hash(i, j, 0) > 0.8) continue // a few gaps, so it isn't a parade
+      const px = Math.round((i + 0.15 + hash(i, j, 1) * 0.7) * cell * 10) / 10
+      const pz = Math.round((j + 0.15 + hash(i, j, 2) * 0.7) * cell * 10) / 10
+      if (Math.hypot(px - x, pz - z) > r || out.length >= MOST_PEOPLE * 2) continue
+      let free = true
+      for (let k = 0; free && k < out.length; k += 2) free = Math.hypot(out[k] - px, out[k + 1] - pz) >= CLOSEST
+      if (free) out.push(px, pz)
+    }
+  }
+  return out.length === crowd.length ? crowd : out
+}
+
+/** Take away everyone under a round brush. Returns the same list when there is nobody there. */
+export function eraseCrowd(crowd: number[], x: number, z: number, r: number): number[] {
+  const keep = (i: number) => Math.hypot(crowd[i - (i % 2)] - x, crowd[i - (i % 2) + 1] - z) > r
+  const out = crowd.filter((_, i) => keep(i))
+  return out.length === crowd.length ? crowd : out
+}
+
+/** A pasted Stage's Crowds, or undefined if there are none worth reading. */
+export function readCrowd(v: unknown): number[] | undefined {
+  if (!Array.isArray(v) || !v.length || v.length % 2 || v.length > MOST_PEOPLE * 2 || !v.every((n) => typeof n === 'number' && Number.isFinite(n))) return undefined
+  return v as number[]
+}
+
+/** Split everyone into Crowds that stand together (indexes): a long painted line becomes several. */
+export function groupPeople(crowd: readonly number[]): number[][] {
+  const left = new Set(Array.from({ length: crowd.length >> 1 }, (_, i) => i))
+  const apart = (a: number, b: number) => Math.hypot(crowd[a * 2] - crowd[b * 2], crowd[a * 2 + 1] - crowd[b * 2 + 1])
+  const out: number[][] = []
+  for (const first of left) {
+    left.delete(first)
+    const group = [first]
+    for (const a of group) {
+      for (const b of left) {
+        if (apart(a, b) > TOGETHER || apart(first, b) > CROWD_REACH) continue
+        left.delete(b)
+        group.push(b)
+      }
+    }
+    out.push(group)
+  }
+  return out
 }

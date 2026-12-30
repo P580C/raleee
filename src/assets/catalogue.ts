@@ -9,13 +9,12 @@ import { Kit, type Shape, type Solid, type V3 } from './kit'
 import { isChoice, TRIANGLE_LIMIT, type Group, type Recipe, type Settings } from './recipe'
 import { busShelter, house, office, shop } from './recipes/buildings'
 import { stoneBridge, timberBridge } from './recipes/bridges'
-import { crowd } from './recipes/crowd'
 import { gate } from './recipes/gates'
 import { boulders, cutRock, rockStack } from './recipes/rocks'
 import { bush, deadTree, pine, roundTree } from './recipes/trees'
 import { church, cottage, fence, stoneWall, villageHouse } from './recipes/village'
 
-export const RECIPES: Record<string, Recipe> = { boulders, rockStack, cutRock, pine, roundTree, deadTree, bush, house, shop, office, busShelter, cottage, villageHouse, church, gate, stoneBridge, timberBridge, stoneWall, fence, crowd }
+export const RECIPES: Record<string, Recipe> = { boulders, rockStack, cutRock, pine, roundTree, deadTree, bush, house, shop, office, busShelter, cottage, villageHouse, church, gate, stoneBridge, timberBridge, stoneWall, fence }
 
 export interface AssetEntry {
   id: string
@@ -32,7 +31,7 @@ export interface Asset {
   group: Group
   sits: Recipe['sits']
   shape: Shape
-  /** Solid parts (local x, z). Empty = drive straight through it (a Crowd, which gets out of the way). */
+  /** Solid parts (local x, z). Empty = drive straight through it. */
   solids: Solid[]
   /** Width, height above the ground (or Road), depth (m). */
   size: V3

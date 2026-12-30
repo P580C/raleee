@@ -83,6 +83,8 @@ export interface TrackData {
   ground?: GroundData
   /** Plant rocks and trees along the Road (default true). */
   autoScenery?: boolean
+  /** Everyone in the painted Crowds: x, z, x, z, ... (src/sim/crowd.ts). */
+  crowd?: number[]
 }
 
 export interface GroundSample {

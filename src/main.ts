@@ -238,7 +238,7 @@ function loadStage(id: string, force = false): void {
   const { group, obstacles } = buildScenery(track, data)
   track.obstacles = obstacles
   crowds?.dispose()
-  crowds = CrowdView.of(track, data.scenery)
+  crowds = CrowdView.of(track, data.crowd)
   if (crowds) group.add(crowds.mesh)
   lighting.prepareObject(group)
   scene.add(group)

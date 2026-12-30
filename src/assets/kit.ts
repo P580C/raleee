@@ -101,7 +101,7 @@ export class Kit {
   private readonly col: number[] = []
   private readonly solids: { xz: number[]; bottom: number; top: number }[] = []
 
-  constructor(readonly seed: number) {
+  constructor(seed: number) {
     this.rand = seeded(seed)
   }
 

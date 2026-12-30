@@ -156,7 +156,7 @@ export function removeRoundabout(pieces: Piece[], i: number): Piece[] {
   return splice(pieces, i, 1, t === 'L' || t === 'R' ? [{ k: 'bend90', t, ...base }] : [{ k: 'straight', ...base }, { k: 'straight', ...base }])
 }
 
-/** Turn the whole Stage 45 degrees about its start line: the Road, its shaped ground and its Scenery. */
+/** Turn the whole Stage 45 degrees about its start line: the Road, its shaped ground, its Scenery and its Crowds. */
 export function rotateStage(data: PieceTrackData): PieceTrackData {
   const c = Math.SQRT1_2
   const cm = (v: number) => Math.round(v * 100) / 100
@@ -165,5 +165,6 @@ export function rotateStage(data: PieceTrackData): PieceTrackData {
     heading: (data.heading + 45) % 360,
     ...(data.ground ? { ground: { ...data.ground, turn: ((data.ground.turn ?? 0) + 45) % 360 } } : {}),
     ...(data.scenery ? { scenery: data.scenery.map((it) => ({ ...it, x: cm((it.x + it.z) * c), z: cm((it.z - it.x) * c), r: (it.r + 45) % 360 })) } : {}),
+    ...(data.crowd ? { crowd: data.crowd.map((v, i, p) => cm((i % 2 ? v - p[i - 1] : v + p[i + 1]) * c)) } : {}),
   }
 }

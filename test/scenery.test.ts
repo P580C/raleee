@@ -101,9 +101,8 @@ describe('building Scenery', () => {
 
   it('draws every catalogue asset', () => {
     const track = new Track(straight('tarmac'))
-    const still = CATALOGUE.filter((e) => assetById(e.id)!.group !== 'crowds') // people are drawn by CrowdView
-    const { group } = buildScenery(track, { scenery: still.map((e, i) => ({ m: e.id, x: 30, z: 20 + i * 20, r: 0 })), autoScenery: false })
+    const { group } = buildScenery(track, { scenery: CATALOGUE.map((e, i) => ({ m: e.id, x: 30, z: 20 + i * 20, r: 0 })), autoScenery: false })
     const corners = group.children.reduce((n, m) => n + (m as Mesh).geometry.getAttribute('position').count, 0)
-    expect(corners).toBe(still.reduce((n, e) => n + assetById(e.id)!.shape.triangles * 3, 0))
+    expect(corners).toBe(CATALOGUE.reduce((n, e) => n + assetById(e.id)!.shape.triangles * 3, 0))
   })
 })

@@ -4,11 +4,11 @@
  */
 import type { Kit } from './kit'
 
-export const GROUPS = ['rocks', 'trees', 'buildings', 'bridges', 'gates', 'props', 'crowds'] as const
+export const GROUPS = ['rocks', 'trees', 'buildings', 'bridges', 'gates', 'props'] as const
 export type Group = (typeof GROUPS)[number]
 
 /** Most triangles an asset may use, by group. */
-export const TRIANGLE_LIMIT: Record<Group, number> = { rocks: 250, trees: 150, buildings: 500, bridges: 500, gates: 500, props: 200, crowds: 1400 }
+export const TRIANGLE_LIMIT: Record<Group, number> = { rocks: 250, trees: 150, buildings: 500, bridges: 500, gates: 500, props: 200 }
 
 export interface NumberSetting {
   label: string

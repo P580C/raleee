@@ -1466,11 +1466,11 @@ body {
   opacity: 0.55;
 }
 
-/* Six tools don't fit in one row on a phone. */
+/* Seven tools don't fit in one row on a phone. */
 @media (max-width: 520px) {
   .ed .ed-tabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, 1fr);
   }
   .ed .ed-tabs button {
     height: 36px;
