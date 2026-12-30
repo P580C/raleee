@@ -11,6 +11,12 @@ const SHIPPED = [
   'sandy-boulders', 'small-sandy-rocks', 'large-rock-stack', 'blue-tall-snow-house',
   'red-small-tall-snow-house', 'red-small-tall-house', 'large-dead-tree',
   'tall-timber-bridge',
+  'rock-pillar', 'rock-block', 'rock-columns', 'rock-leaning', 'rock-buttress', 'rock-wedge', 'rock-steps', 'rock-flat', 'rock-ramp',
+  'snow-shelf', 'snow-chunk', 'snow-slope', 'snow-cliff',
+  'cottage-cream', 'cottage-blue', 'cottage-yellow', 'cottage-pink', 'church-snowy',
+  'village-house', 'village-house-small', 'village-house-long', 'village-house-annex', 'village-house-corner',
+  'village-church', 'village-chapel', 'village-hall', 'stone-wall', 'stone-wall-corner', 'fence', 'fence-corner',
+  'tree-village-green', 'tree-village-olive', 'tree-village-small', 'bush-green', 'bush-olive',
 ]
 
 describe('asset catalogue', () => {

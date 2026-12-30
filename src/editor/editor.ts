@@ -24,6 +24,7 @@ import type { CameraRig } from '../render/cameraRig'
 import { SCREEN_UP } from '../render/cameraRig'
 import type { Lighting } from '../render/lighting'
 import { assetById, CATALOGUE } from '../assets/catalogue'
+import { GROUPS, type Group as AssetGroup } from '../assets/recipe'
 import { acrossRoad } from '../assets/onRoad'
 import { assetThumb, catalogueMesh } from '../render/assetMesh'
 import { disposeScenery, roadAssetMesh, roadSpot } from '../render/scenery'
@@ -150,6 +151,8 @@ export class Editor {
   private zoom = 0.3
   private active = false
   // Scenery
+  /** The kind of Scenery the tray shows. */
+  private trayGroup: AssetGroup | 'all' = 'all'
   private readonly thumbs = new Map<string, string>()
   private scSel = -1
   private snapOn = true
@@ -431,8 +434,12 @@ export class Editor {
         const def = CATALOGUE.find((d) => d.id === v)
         if (!def) return
         const s = this.snapOn ? SNAP_POS : 0.01
+        const c = this.host.canvas
+        // The middle of what shows between the bars at the top and the panel.
+        const y = (this.toolsEl.getBoundingClientRect().bottom + this.gridEl.parentElement!.getBoundingClientRect().top) / 2
+        const at = this.screenToGround(c.clientWidth / 2, y) ? this.hit : this.focus
         this.change(() => {
-          const it = { m: def.id, x: snap(this.focus.x, s), z: snap(this.focus.z, s), r: 0 }
+          const it = { m: def.id, x: snap(at.x, s), z: snap(at.z, s), r: 0 }
           if (this.onRoad(it)) it.r = NaN // facing the cars coming
           this.toRoad(it)
           this.items.push(it)
@@ -465,6 +472,11 @@ export class Editor {
       case 'snap':
         this.snapOn = !this.snapOn
         this.renderBar()
+        return
+      case 'tray':
+        this.trayGroup = v as AssetGroup | 'all'
+        this.renderBar()
+        this.gridEl.scrollTo(0, 0)
         return
       case 'auto':
         this.change(() => (this.data.autoScenery = this.data.autoScenery === false))
@@ -1037,9 +1049,12 @@ export class Editor {
         <button data-a="turn" data-v="1" class="chip" ${it ? '' : 'disabled'}>⟳ ${turn}°</button>
         <button data-a="snap" class="chip ${this.snapOn ? 'on' : ''}">SNAP</button>
         <button data-a="auto" class="chip ${this.data.autoScenery !== false ? 'on' : ''}">AUTO SCENERY</button>
-      </div>`
+      </div>
+      <div class="ed-chips">${(['all', ...GROUPS] as const)
+        .map((k) => `<button data-a="tray" data-v="${k}" class="chip ${this.trayGroup === k ? 'on' : ''}">${k.toUpperCase()}</button>`)
+        .join('')}</div>`
     this.gridEl.className = 'ed-grid models'
-    this.gridEl.innerHTML = CATALOGUE.map((d) => {
+    this.gridEl.innerHTML = CATALOGUE.filter((d) => this.trayGroup === 'all' || assetById(d.id)!.group === this.trayGroup).map((d) => {
       let img = this.thumbs.get(d.id)
       if (!img) this.thumbs.set(d.id, (img = assetThumb(assetById(d.id)!)))
       return `<button data-a="place" data-v="${escapeHtml(d.id)}" class="ed-model"><img src="${img}" alt="" /><span>${escapeHtml(d.name)}</span></button>`

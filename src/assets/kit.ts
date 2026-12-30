@@ -221,6 +221,22 @@ export class Kit {
     quad(lo[0], lo[1], lo[2], lo[3])
   }
 
+  /**
+   * A block with any number of corners: a base outline and a top one, corners in the same order round each
+   * (cut rock, steps, spires). The outline must be one its middle can see every corner of.
+   */
+  slab(lo: V3[], hi: V3[], paint: Paint, vary?: number): void {
+    const inside = middle([...lo, ...hi])
+    const n = lo.length
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n
+      this.tri(lo[i], lo[j], hi[j], inside, paint, vary)
+      this.tri(lo[i], hi[j], hi[i], inside, paint, vary)
+    }
+    const c = middle(hi)
+    for (let i = 0; i < n; i++) this.tri(hi[i], hi[(i + 1) % n], c, [c[0], c[1] - 100, c[2]], paint, vary)
+  }
+
   /** An upright box: the middle of its base, then its width (x), height and depth (z). */
   box(base: V3, [w, h, d]: V3, paint: Paint): void {
     const at = (y: number) => corners(base[0], base[2], w, d).map(([x, z]): V3 => [x, y, z])

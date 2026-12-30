@@ -8,7 +8,7 @@ export const GROUPS = ['rocks', 'trees', 'buildings', 'bridges', 'gates', 'props
 export type Group = (typeof GROUPS)[number]
 
 /** Most triangles an asset may use, by group. */
-export const TRIANGLE_LIMIT: Record<Group, number> = { rocks: 150, trees: 150, buildings: 500, bridges: 500, gates: 500, props: 150 }
+export const TRIANGLE_LIMIT: Record<Group, number> = { rocks: 250, trees: 150, buildings: 800, bridges: 500, gates: 500, props: 200 }
 
 export interface NumberSetting {
   label: string

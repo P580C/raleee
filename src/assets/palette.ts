@@ -5,6 +5,8 @@ export const PALETTE = {
   pine: '#2f6b57',
   olive: '#7d7a52',
   leaf: '#7fb04a',
+  forest: '#5f8a45',
+  moss: '#a39c42',
   autumn: '#d08a3c',
   snow: '#eef3fb',
 } as const
@@ -14,6 +16,8 @@ export const ROCK = {
   red: { side: '#a9583f', top: '#c98a6c' },
   grey: { side: '#7f838c', top: '#a6a9ae' },
   sand: { side: '#d29660', top: '#e6b683' },
+  pale: { side: '#a3a7ad', top: '#d3d4d2' },
+  snow: { side: '#777380', top: PALETTE.snow },
 } as const
 
 /** Building colours, after the house, shops and offices in reference/map.jpg. */
@@ -32,6 +36,31 @@ export const BUILDING = {
   trim: '#cfd6d8',
   concrete: '#b3b3b8',
   snow: PALETTE.snow,
+} as const
+
+/** Village colours, after the reference sheets: walls, the trim round doors and windows, and a bare roof. */
+export const VILLAGE = {
+  cream: { wall: '#e2d5b8', trim: '#c7b795', roof: '#e9dabb' },
+  blue: { wall: '#a3b8d4', trim: '#8299bd', roof: '#8fa6c8' },
+  yellow: { wall: '#e8d08a', trim: '#cbb06a', roof: '#d9bf78' },
+  pink: { wall: '#dd8078', trim: '#c4665f', roof: '#e58d84' },
+  white: { wall: '#efe9dc', trim: '#b5a792', roof: '#b9553a' },
+} as const
+export const ROOF = { red: '#b9553a', slate: BUILDING.slate, snow: PALETTE.snow } as const
+export const VILLAGE_PART = {
+  glass: '#5f7f98',
+  pale: '#f0e8d6',
+  door: '#8a5a3c',
+  rose: '#b5776a',
+  plank: '#8fb0c4',
+  plankLine: '#7697ad',
+  stone: '#b5a792',
+  cap: '#cabfab',
+  stoneDark: '#9b8d79',
+  brick: '#cfae9c',
+  dark: '#5b6470',
+  wood: '#8a6a4f',
+  woodPale: '#a07c5c',
 } as const
 
 export const GATE = {

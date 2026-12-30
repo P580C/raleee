@@ -10,10 +10,11 @@ import { isChoice, TRIANGLE_LIMIT, type Group, type Recipe, type Settings } from
 import { busShelter, house, office, shop } from './recipes/buildings'
 import { stoneBridge, timberBridge } from './recipes/bridges'
 import { gate } from './recipes/gates'
-import { boulders, rockStack } from './recipes/rocks'
-import { deadTree, pine, roundTree } from './recipes/trees'
+import { boulders, cutRock, rockStack } from './recipes/rocks'
+import { bush, deadTree, pine, roundTree } from './recipes/trees'
+import { church, cottage, fence, stoneWall, villageHouse } from './recipes/village'
 
-export const RECIPES: Record<string, Recipe> = { boulders, rockStack, pine, roundTree, deadTree, house, shop, office, busShelter, gate, stoneBridge, timberBridge }
+export const RECIPES: Record<string, Recipe> = { boulders, rockStack, cutRock, pine, roundTree, deadTree, bush, house, shop, office, busShelter, cottage, villageHouse, church, gate, stoneBridge, timberBridge, stoneWall, fence }
 
 export interface AssetEntry {
   id: string
