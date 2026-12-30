@@ -48,10 +48,6 @@ export const VILLAGE = {
 } as const
 export const ROOF = { red: '#b9553a', slate: BUILDING.slate, snow: PALETTE.snow } as const
 export const VILLAGE_PART = {
-  glass: '#5f7f98',
-  pale: '#f0e8d6',
-  door: '#8a5a3c',
-  rose: '#b5776a',
   plank: '#8fb0c4',
   plankLine: '#7697ad',
   stone: '#b5a792',

@@ -1,16 +1,12 @@
 /**
- * Village buildings, walls and fences, after the village reference sheets: cottages with porches and dormers, plain
- * red-roofed houses, churches and halls. The front of a building faces +z.
+ * Village buildings, walls and fences, after the village reference sheets: cottages with porches and dormers,
+ * red-roofed houses, churches and halls. Plain walls on purpose: no doors or windows. The front faces +z.
  */
 import type { Kit, V3 } from '../kit'
 import { ROOF, VILLAGE, VILLAGE_PART as PART } from '../palette'
 import { recipe } from '../recipe'
 
 const YES_NO = ['no', 'yes'] as const
-/** Doors, windows and storeys suit the cars, which are drawn at twice life size (m). */
-const DOOR_W = 1.8
-const DOOR_H = 3.2
-const WIN = 1.5
 
 /** One upright face of a building: its middle on the ground, and which way it looks (0 +z, 1 +x, 2 -z, 3 -x). */
 interface Face {
@@ -32,41 +28,7 @@ function panel(kit: Kit, f: Face, corners: [number, number][], out: number, colo
   for (let i = 1; i + 1 < p.length; i++) kit.tri(p[0], p[i], p[i + 1], behind, colour, 0)
 }
 
-/** A box standing `out` from a wall, reaching a little into it. */
-function proud(kit: Kit, f: Face, u: number, y: number, w: number, h: number, out: number, colour: string): void {
-  const m = on(f, u, y, out / 2 - 0.05)
-  const d = out + 0.1
-  kit.box(m, f.side % 2 ? [d, h, w] : [w, h, d], colour)
-}
-
 const oblong = (u: number, y: number, w: number, h: number): [number, number][] => [[u - w / 2, y], [u + w / 2, y], [u + w / 2, y + h], [u - w / 2, y + h]]
-const arch = (u: number, y: number, w: number, h: number): [number, number][] => [
-  [u - w / 2, y], [u + w / 2, y], [u + w / 2, y + h - w * 0.7], [u + w * 0.3, y + h - w * 0.25], [u, y + h], [u - w * 0.3, y + h - w * 0.25], [u - w / 2, y + h - w * 0.7],
-]
-
-/** A framed window of four panes. */
-function pane(kit: Kit, f: Face, u: number, y: number, frame: string, w = WIN, h = WIN * 1.25): void {
-  proud(kit, f, u, y, w + 0.4, h + 0.4, 0.12, frame)
-  const bar = 0.14
-  const pw = (w - bar) / 2
-  const ph = (h - bar) / 2
-  for (const i of [-1, 1]) for (const k of [0, 1]) panel(kit, f, oblong(u + (i * (pw + bar)) / 2, y + 0.2 + k * (ph + bar), pw, ph), 0.14, PART.glass)
-}
-
-/** A pointed church window. */
-function lancet(kit: Kit, f: Face, u: number, y: number, w: number, h: number, frame: string): void {
-  panel(kit, f, arch(u, y - 0.2, w + 0.45, h + 0.5), 0.05, frame)
-  panel(kit, f, arch(u, y, w, h), 0.09, PART.glass)
-}
-
-/** A framed door with `steps` in front of it. */
-function door(kit: Kit, f: Face, u: number, frame: string, colour: string, steps = 1, glazed = false): void {
-  const y = steps * 0.25
-  proud(kit, f, u, 0, DOOR_W + 0.5, y + DOOR_H + 0.3, 0.12, frame)
-  panel(kit, f, oblong(u, y, DOOR_W, DOOR_H), 0.14, colour)
-  if (glazed) for (const i of [-1, 1]) panel(kit, f, oblong(u + i * 0.36, y + DOOR_H * 0.55, 0.56, DOOR_H * 0.36), 0.16, PART.glass)
-  for (let i = 0; i < steps; i++) proud(kit, f, u, 0, DOOR_W + 0.4 + (steps - i) * 0.4, (i + 1) * 0.25, 0.4 + (steps - i) * 0.45, PART.stone)
-}
 
 interface Gabled {
   /** Middle of the walls. */
@@ -131,7 +93,7 @@ function chimney(kit: Kit, x: number, z: number, from: number, top: number, colo
   kit.box([x, top + 0.35, z], [0.8, 0.03, 0.8], PART.dark)
 }
 
-/** A village cottage, its long side to the front, with one of four ways in. */
+/** A village cottage, its long side to the front, with or without a porch. */
 export const cottage = recipe({
   label: 'Cottage',
   group: 'buildings',
@@ -142,7 +104,7 @@ export const cottage = recipe({
     depth: { label: 'Depth', min: 6, max: 10, step: 0.5, default: 8 },
     eaves: { label: 'Wall height', min: 5, max: 8, step: 0.25, default: 6 },
     pitch: { label: 'Roof height', min: 3, max: 6, step: 0.25, default: 5 },
-    entrance: { label: 'Way in', options: ['veranda', 'side porch', 'gabled porch', 'canopy'], default: 'canopy' },
+    porch: { label: 'Porch', options: ['none', 'veranda', 'side porch', 'gabled porch'], default: 'none' },
     dormer: { label: 'Dormer', options: YES_NO, default: 'no' },
     snow: { label: 'Snow', options: ['none', 'ridge', 'deep'], default: 'deep' },
     colour: { label: 'Colour', options: ['cream', 'blue', 'yellow', 'pink', 'white'], default: 'cream' },
@@ -150,7 +112,6 @@ export const cottage = recipe({
   build(kit, s) {
     const { width: w, depth: d, eaves, pitch } = s
     const c = VILLAGE[s.colour]
-    const frame = s.colour === 'pink' ? PART.pale : c.trim
     const z = d / 2
     const cap = s.snow === 'none' ? c.roof : ROOF.snow
     gabled(kit, { x: 0, z: 0, along: 'x', length: w, width: d, eaves, rise: pitch, wall: c.wall, roof: c.roof, boards: c.trim, snow: s.snow })
@@ -159,19 +120,8 @@ export const cottage = recipe({
     chimney(kit, end, -0.3, eaves + pitch * 0.6, eaves + pitch + 1.5, s.colour === 'blue' ? PART.brick : c.wall, c.trim)
     kit.solidBox(0, 0, w, d, eaves + pitch)
 
-    const front: Face = { x: 0, z, side: 0 }
-    const left: Face = { x: -w / 2, z: 0, side: 3 }
-    const right: Face = { x: w / 2, z: 0, side: 1 }
-    const back: Face = { x: 0, z: -z, side: 2 }
-    for (const f of [left, right]) {
-      if (s.entrance === 'veranda') pane(kit, f, 0, 1.3, frame)
-      else for (const u of [-d * 0.22, d * 0.22]) pane(kit, f, u, 1.3, frame)
-      pane(kit, f, 0, eaves + 0.3, frame, 1.2, 1.4)
-    }
-    for (const u of [-w * 0.25, w * 0.25]) pane(kit, back, u, 1.3, frame)
-
-    if (s.entrance === 'veranda') {
-      // Planked rooms on the left with the door, an open end with a bench on the right, one long roof over both.
+    if (s.porch === 'veranda') {
+      // A planked room on the left, an open end with a bench on the right, one long roof over both.
       const pw = w * 0.88
       const deep = 3.8
       const high = Math.min(eaves - 0.4, 4.9)
@@ -181,53 +131,28 @@ export const cottage = recipe({
       leanTo(kit, rx, z, room, deep, high, low, PART.plank)
       kit.solidBox(rx, z + deep / 2, room, deep, high)
       const f: Face = { x: rx, z: z + deep, side: 0 }
-      const at = room / 2 - 1.4
-      for (let u = -room / 2 + 0.7; u < at - 1.3; u += 0.8) panel(kit, f, oblong(u, 0, 0.1, low - 0.2), 0.03, PART.plankLine)
-      proud(kit, f, at, 0, DOOR_W + 0.4, 3.35, 0.1, PART.pale)
-      panel(kit, f, oblong(at, 0.25, DOOR_W, 2.9), 0.12, PART.rose)
-      proud(kit, f, at, 0, 2.4, 0.25, 0.8, PART.stone)
+      for (let u = -room / 2 + 0.7; u < room / 2 - 0.3; u += 0.8) panel(kit, f, oblong(u, 0, 0.1, low - 0.2), 0.03, PART.plankLine)
       const px = pw / 2 - 0.2
       kit.box([px, 0, z + deep - 0.2], [0.35, low, 0.35], PART.plank)
       kit.solidPost(px, z + deep - 0.2, 0.3, low)
-      pane(kit, front, pw / 2 - (pw - room) / 2, 1.5, PART.pale)
       kit.box([pw / 2 - (pw - room) / 2, 0.7, z + deep - 0.9], [1.9, 0.2, 0.8], PART.woodPale)
       kit.box([pw / 2 - (pw - room) / 2, 0, z + deep - 0.9], [1.5, 0.7, 0.4], PART.wood)
       leanTo(kit, 0, z - 0.05, pw + 0.8, deep + 0.7, high + 0.45, low + 0.05, cap, 0.5)
-    } else if (s.entrance === 'side porch') {
-      // A little room on the left, its door in the side, up two steps.
+    } else if (s.porch === 'side porch') {
+      // A little room on the left.
       const pw = 3.8
       const deep = 2.6
       const px = -w * 0.2
       leanTo(kit, px, z, pw, deep, 4.8, 3.6, c.wall)
       kit.solidBox(px, z + deep / 2, pw, deep, 4.8)
-      pane(kit, { x: px, z: z + deep, side: 0 }, 0, 1.2, frame, 1.3, 1.4)
-      const side: Face = { x: px + pw / 2, z: z + deep / 2, side: 1 }
-      proud(kit, side, 0, 0, 2, 3.4, 0.1, c.trim)
-      panel(kit, side, oblong(0, 0.5, 1.5, 2.7), 0.12, PART.dark)
-      proud(kit, side, 0, 0, 1.9, 0.25, 1.5, PART.stone)
-      proud(kit, side, 0, 0, 1.9, 0.5, 0.8, PART.stone)
       leanTo(kit, px, z - 0.05, pw + 0.7, deep + 0.6, 5.2, 3.75, c.trim, 0.3)
       if (s.snow !== 'none') leanTo(kit, px, z - 0.05, pw + 0.4, deep + 0.5, 5.5, 4.1, ROOF.snow, 0.35)
-      pane(kit, front, w * 0.27, 1.3, frame)
-    } else if (s.entrance === 'gabled porch') {
+    } else if (s.porch === 'gabled porch') {
       const px = w * 0.17
       const pw = 4
       const deep = 3
       gabled(kit, { x: px, z: z + deep / 2 - 0.2, along: 'z', length: deep + 0.4, width: pw, eaves: 3.7, rise: 1.7, wall: c.wall, roof: c.roof, boards: c.trim, snow: s.snow === 'none' ? 'none' : 'deep', over: 0.35 })
       kit.solidBox(px, z + deep / 2, pw, deep, 5)
-      door(kit, { x: px, z: z + deep, side: 0 }, 0, frame, PART.pale, 1, true)
-      pane(kit, front, -w * 0.27, 1.3, frame)
-    } else {
-      door(kit, front, 0, frame, s.colour === 'pink' ? '#c9736a' : PART.door, 2, true)
-      const deep = 2.2
-      leanTo(kit, 0, z - 0.05, 3.6, deep + 0.4, 5.2, 4.3, c.trim, 0.3)
-      if (s.snow !== 'none') leanTo(kit, 0, z - 0.05, 3.3, deep + 0.3, 5.45, 4.6, ROOF.snow, 0.3)
-      for (const x of [-1.5, 1.5]) {
-        kit.box([x, 0, z + deep], [0.25, 4.2, 0.25], frame)
-        kit.box([x, 1.2, z + deep / 2], [0.15, 0.2, deep], frame)
-        kit.solidPost(x, z + deep, 0.25, 4)
-      }
-      for (const u of [-w * 0.33, w * 0.33]) pane(kit, front, u, 1.3, frame)
     }
 
     if (s.dormer === 'yes') {
@@ -235,7 +160,6 @@ export const cottage = recipe({
       const out = z * 0.72
       const y = eaves + pitch * (1 - out / z) + 0.4
       gabled(kit, { x: -w * 0.06, z: out / 2, along: 'z', length: out, width: 2.8, from: y - 0.4, eaves: y + 1.9, rise: 1.3, wall: c.wall, roof: c.roof, boards: c.trim, snow: s.snow === 'none' ? 'none' : 'deep', over: 0.3 })
-      pane(kit, { x: -w * 0.06, z: out, side: 0 }, 0, y + 0.1, frame, 1.1, 1.2)
     }
   },
 })
@@ -266,35 +190,18 @@ export const villageHouse = recipe({
       kit.solidBox(x, z, bx, bz, wall + rise)
     }
     wing(0, 0, 'z', d, w, eaves, pitch)
-    const row = (f: Face, length: number, y = 1.2) => {
-      const n = Math.max(1, Math.round(length / 4.6))
-      for (let i = 0; i < n; i++) pane(kit, f, ((i + 0.5) / n - 0.5) * length, y, PART.stone, WIN, WIN)
-    }
-    const front: Face = { x: 0, z: d / 2, side: 0 }
-    door(kit, front, 0, PART.stone, PART.door, 2)
-    pane(kit, front, 0, eaves + pitch * 0.08, PART.stone, 1.1, 1.4)
-    if (s.wing !== 'corner') pane(kit, { x: 0, z: -d / 2, side: 2 }, 0, 1.2, PART.stone, WIN, WIN)
-    row({ x: -w / 2, z: 0, side: 3 }, d)
-    if (s.wing === 'none') row({ x: w / 2, z: 0, side: 1 }, d)
-    else if (s.wing === 'side') {
+    if (s.wing === 'side') {
       // A lower building against the right wall, towards the back.
       const l = Math.min(7, d * 0.7)
       const out = 5
       const z = -d / 2 + l / 2 + 0.6
       const low = eaves - 0.9
       wing(w / 2 + out / 2 - 0.3, z, 'x', out + 0.6, l, low, l * 0.42)
-      pane(kit, { x: w / 2 + out, z, side: 1 }, 0, 1.1, PART.stone, WIN, WIN)
-      pane(kit, { x: w / 2 + out / 2, z: z + l / 2, side: 0 }, 0, 1.1, PART.stone, WIN, WIN)
-    } else {
+    } else if (s.wing === 'corner') {
       // Nearly as long again to the right, off the back end, set in so its eaves meet the wall.
       const z = -d / 2 + w / 2 + 0.8
       const out = d * 0.8
       wing(w / 2 + out / 2 - w / 4, z, 'x', out + w / 2, w, eaves, pitch - 0.25)
-      row({ x: w / 2 + out / 2, z: z + w / 2, side: 0 }, out)
-      row({ x: 0, z: -d / 2, side: 2 }, w)
-      row({ x: w / 2 + out / 2, z: z - w / 2, side: 2 }, out)
-      pane(kit, { x: w / 2 + out, z, side: 1 }, 0, 1.2, PART.stone, WIN, WIN)
-      row({ x: w / 2, z: (d / 2 + z + w / 2) / 2, side: 1 }, d - w)
     }
     if (s.chimney === 'yes') chimney(kit, w * 0.24, kit.between(-0.3, -0.05) * d, eaves + pitch * 0.3, eaves + pitch + 0.6, c.wall, PART.stone)
     else kit.box([w * 0.24, eaves + pitch * 0.3, kit.between(-0.3, 0.2) * d], [0.5, pitch * 0.4 + 0.8, 0.5], PART.dark) // a stove pipe
@@ -325,18 +232,11 @@ export const church = recipe({
     const ridge = eaves + pitch
     gabled(kit, { x: 0, z: 0, along: 'z', length: d, width: w, eaves, rise: pitch, wall: c.wall, roof })
     kit.solidBox(0, 0, w, d, ridge)
-    const front: Face = { x: 0, z: d / 2, side: 0 }
-    const bays = Math.round(d / 4.4)
-    for (const side of s.annex === 'yes' ? [3] : [1, 3]) {
-      const f: Face = { x: (side === 1 ? w : -w) / 2, z: 0, side }
-      for (let i = 0; i < bays; i++) lancet(kit, f, ((i + 0.5) / bays - 0.5) * d, 1.5, 1.3, 3, c.trim)
-    }
     if (s.annex === 'yes') {
       const l = d * 0.5
       const z = d * kit.between(0.02, 0.12)
       gabled(kit, { x: w / 2 + 1.6, z, along: 'x', length: 4, width: l, eaves: eaves - 1.4, rise: l * 0.4, wall: c.wall, roof, over: 0.4 })
       kit.solidBox(w / 2 + 1.8, z, 3.6, l, eaves)
-      lancet(kit, { x: w / 2 + 3.6, z, side: 1 }, 0, 1.3, 1.2, 2.6, c.trim)
     }
     // The rounded end behind the altar.
     const e = kit.between(0.26, 0.3) * w
@@ -345,21 +245,7 @@ export const church = recipe({
     kit.slab(apse(eaves - 1, 1.1), apse(eaves + 0.9, 0.2), roof, 0)
     kit.solidBox(0, -d / 2 - 1, e * 1.7, 2, eaves)
 
-    const arched = (f: Face, u: number) => {
-      panel(kit, f, arch(u, 0, 3.1, 4.7), 0.06, c.trim)
-      panel(kit, f, arch(u, 0.5, 2.3, 3.8), 0.1, PART.door)
-      panel(kit, f, oblong(u, 0.5, 0.08, 3.4), 0.12, c.trim)
-      proud(kit, f, u, 0, 3.6, 0.25, 1.3, PART.stone)
-      proud(kit, f, u, 0, 3, 0.5, 0.7, PART.stone)
-    }
-    if (s.tower === 'none') {
-      arched(front, 0)
-      // A round window over the door.
-      const ring = (r: number): [number, number][] => Array.from({ length: 8 }, (_, i) => [Math.sin((i * Math.PI) / 4) * r, eaves + 0.9 + Math.cos((i * Math.PI) / 4) * r])
-      panel(kit, front, ring(1), 0.06, c.trim)
-      panel(kit, front, ring(0.7), 0.1, PART.glass)
-      return
-    }
+    if (s.tower === 'none') return
     const t = 4.8
     const corner = s.tower === 'corner'
     const tx = corner ? w / 2 - t * 0.35 : 0
@@ -370,19 +256,9 @@ export const church = recipe({
     kit.box([tx, bell - 0.2, tz], [t + 0.5, 0.45, t + 0.5], c.trim)
     kit.box([tx, bell, tz], [t - 0.3, top - bell, t - 0.3], c.wall)
     kit.solidBox(tx, tz, t, t, top)
-    for (let side = 0; side < 4; side++) {
-      const out = (t - 0.3) / 2
-      const f: Face = { x: tx + (side === 1 ? out : side === 3 ? -out : 0), z: tz + (side === 0 ? out : side === 2 ? -out : 0), side }
-      panel(kit, f, arch(0, bell + 0.7, 2.5, 2.8), 0.05, c.trim)
-      panel(kit, f, arch(0, bell + 0.7, 2, 2.5), 0.09, PART.dark)
-    }
     // The spire flares out over the walls.
     const r = (t / 2) * Math.SQRT2
     kit.loft([{ y: top - 0.1, r: r * 1.16, x: tx, z: tz }, { y: top + 0.25, r: r * 1.12, x: tx, z: tz }, { y: top + s.spire * 0.16, r: r * 0.8, x: tx, z: tz }, { y: top + s.spire, r: 0, x: tx, z: tz }], 4, roof, { turn: Math.PI / 4, vary: 0.04 })
-    const face: Face = { x: tx, z: tz + t / 2, side: 0 }
-    arched(face, 0)
-    lancet(kit, face, 0, 6.2, 1.1, 2.3, c.trim)
-    for (const u of corner ? [-w * 0.22] : [-w * 0.36, w * 0.36]) lancet(kit, front, u, 1.5, 1.2, 2.8, c.trim)
   },
 })
 
