@@ -67,5 +67,8 @@
   {"id": "stone-wall", "name": "Stone wall", "recipe": "stoneWall", "seed": 1, "settings": {}},
   {"id": "stone-wall-corner", "name": "Stone wall corner", "recipe": "stoneWall", "seed": 2, "settings": {"corner": "yes"}},
   {"id": "fence", "name": "Fence", "recipe": "fence", "seed": 1, "settings": {}},
-  {"id": "fence-corner", "name": "Fence corner", "recipe": "fence", "seed": 2, "settings": {"corner": "yes"}}
+  {"id": "fence-corner", "name": "Fence corner", "recipe": "fence", "seed": 2, "settings": {"corner": "yes"}},
+  {"id": "crowd", "name": "Crowd", "recipe": "crowd", "seed": 1, "settings": {}},
+  {"id": "crowd-small", "name": "Small crowd", "recipe": "crowd", "seed": 2, "settings": {"people": 4, "width": 5, "depth": 4}},
+  {"id": "crowd-line", "name": "Line of people", "recipe": "crowd", "seed": 3, "settings": {"people": 12, "width": 22, "depth": 2.5}}
 ]

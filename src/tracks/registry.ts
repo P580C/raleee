@@ -2,6 +2,7 @@
  * Every stage the menu can offer: the built-in ones (JSON in this folder) plus the player's own, made in the
  * editor and kept in localStorage. Piece-built stages are converted to the sim's spline format on load.
  */
+import { assetById } from '../assets/catalogue'
 import { piecesToTrackData, type PieceTrackData } from '../sim/pieces'
 import { stageFingerprint } from '../sim/timeTrial'
 import type { TrackData } from '../sim/track'
@@ -34,11 +35,13 @@ export function trackDataOf(e: TrackEntry): TrackData {
 
 /**
  * The fingerprint a Stage's records are kept under. A built-in Stage's gates are left out: they stand clear of
- * the Road, so the best Times and Ghosts set before it had any still count.
+ * the Road, so the best Times and Ghosts set before it had any still count. So are any Stage's Crowds, which
+ * never get in a car's way.
  */
 export function fingerprintOf(e: TrackEntry): string {
-  if (!e.builtIn) return stageFingerprint(e.source)
-  const { scenery, ...rest } = e.source
+  const { scenery: all, ...rest } = e.source
+  const scenery = all?.filter((it) => assetById(it.m)?.group !== 'crowds')
+  if (!e.builtIn) return stageFingerprint(scenery?.length === all?.length ? e.source : { ...e.source, scenery })
   const others = scenery?.filter((it) => !it.m.startsWith('gate-'))
   return stageFingerprint(others?.length ? { ...rest, scenery: others } : rest)
 }

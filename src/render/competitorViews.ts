@@ -40,7 +40,7 @@ export class CompetitorViews {
     for (const e of run.entrants) {
       const v = this.views.get(e.id)
       if (!v) continue
-      const show = onRoad(e) && Math.abs(e.state.x - fx) < VIEW_RANGE && Math.abs(e.state.z - fz) < VIEW_RANGE
+      const show = isOnRoad(e) && Math.abs(e.state.x - fx) < VIEW_RANGE && Math.abs(e.state.z - fz) < VIEW_RANGE
       v.root.visible = show
       if (!show) continue
       const c = e.condition
@@ -60,7 +60,8 @@ export class CompetitorViews {
   }
 }
 
-function onRoad(e: Entrant): boolean {
+/** Is its car out on the Stage (driving, or Crashed and still there)? */
+export function isOnRoad(e: Entrant): boolean {
   if (e.gone) return false
   return e.run.state === 'running' || e.run.state === 'crashed'
 }

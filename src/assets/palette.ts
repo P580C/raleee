@@ -75,3 +75,11 @@ export const BRIDGE = {
   brown: { deck: '#7a5a44', post: '#8a6a4f', rail: '#a07c5c' },
   pale: { deck: '#a58a68', post: '#b89c78', rail: '#cdb38f' },
 } as const
+
+/** People in a Crowd. */
+export const CROWD = {
+  tops: ['#e0563f', '#f0c945', '#4d8fd0', '#f3f3ef', '#4f9a5b', '#d9799a', '#e8893a', '#3a7f7d'],
+  legs: ['#3b4a66', '#33363e', '#8a6a4f', '#6d7480'],
+  skin: ['#f0c8a4', '#d9a27a', '#a8714c', '#6f4a35'],
+  hair: ['#3a2c26', '#6b4a3a', '#c9a25e', '#26262b', '#e0563f', '#efe9dc'],
+} as const

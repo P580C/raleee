@@ -112,7 +112,7 @@ export function buildScenery(
   const placed: { x: number; z: number; r: number }[] = []
   for (const it of opts.scenery ?? []) {
     const asset = assetById(it.m)
-    if (!asset) continue // no longer in the catalogue
+    if (!asset || asset.group === 'crowds') continue // no longer in the catalogue, or alive (CrowdView)
     placed.push({ x: it.x, z: it.z, r: asset.radius })
     const spot = roadSpot(track, asset, it)
     if (spot) addToRoad(asset, spot)
