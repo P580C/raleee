@@ -34,11 +34,13 @@ export function trackDataOf(e: TrackEntry): TrackData {
 
 /**
  * The fingerprint a Stage's records are kept under. A built-in Stage's gates are left out: they stand clear of
- * the Road, so the best Times and Ghosts set before it had any still count.
+ * the Road, so the best Times and Ghosts set before it had any still count. So are any Stage's Crowds, which
+ * never get in a car's way.
  */
 export function fingerprintOf(e: TrackEntry): string {
-  if (!e.builtIn) return stageFingerprint(e.source)
-  const { scenery, ...rest } = e.source
+  const { crowd: _, ...source } = e.source
+  if (!e.builtIn) return stageFingerprint(source)
+  const { scenery, ...rest } = source
   const others = scenery?.filter((it) => !it.m.startsWith('gate-'))
   return stageFingerprint(others?.length ? { ...rest, scenery: others } : rest)
 }

@@ -77,7 +77,7 @@ _Avoid_: Opponent, rival, AI car
 A small figure waving a yellow flag at the roadside shortly before a car that has **Crashed**. A warning only; no rules attach to it.
 
 **Crowd**:
-Spectators standing on the **Road**, as in real rallies, who always move clear at the last second: a car can never hit them. Placed in the editor, only on some **Stages** and in some places. (Experimental.)
+Spectators standing on the **Road**, as in real rallies, who always move clear at the last second: a car can never hit them. Painted in the editor, only on some **Stages** and in some places, and not on the **Road** in every run: sometimes they stand beside it. (Experimental.)
 _Avoid_: Fans, spectators (as separate terms)
 
 ## Damage

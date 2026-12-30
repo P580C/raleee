@@ -5,7 +5,8 @@ import championshipData from './championships.json'
 import { LocalDistanceStore, LocalProgressStore } from './progress'
 import { CHUNKS_KNOWN_AHEAD, FreeRoamSession } from './sim/freeRoam'
 import type { Obstacle } from './sim/obstacles'
-import { CompetitorViews } from './render/competitorViews'
+import { CompetitorViews, isOnRoad } from './render/competitorViews'
+import { CrowdView } from './render/crowdView'
 import { Marshals } from './render/marshals'
 import { ChampionshipSession, PLAYER_ID, type ChampionshipDef, type RoundRun } from './sim/championship'
 import type { FailureKind } from './sim/damage'
@@ -175,6 +176,10 @@ let track: Track
 let run: TimeTrialRun
 let trackGroup: Group | null = null
 let sceneryGroup: Group | null = null
+/** The Stage's Crowds (their mesh is in sceneryGroup). */
+let crowds: CrowdView | null = null
+/** Every car on the Road, for the Crowds (reused). */
+const crowdCars: CarState[] = []
 let debugLines: Group | null = null
 let loadedId = ''
 
@@ -231,10 +236,13 @@ function loadStage(id: string, force = false): void {
   })
   placeAtStart()
   const { group, obstacles } = buildScenery(track, data)
+  track.obstacles = obstacles
+  crowds?.dispose()
+  crowds = CrowdView.of(track, data.crowd)
+  if (crowds) group.add(crowds.mesh)
   lighting.prepareObject(group)
   scene.add(group)
   sceneryGroup = group
-  track.obstacles = obstacles
   if (debug) scene.add((debugLines = obstacleLines(obstacles)))
 }
 loadStage(selection.track)
@@ -631,6 +639,8 @@ let endShown = false
 /** Back to the countdown on the same Stage, car and Conditions (RETRY, R, the restart button). */
 function restartRun(): void {
   run.restart()
+  // A test drive from the editor always has them where they were placed.
+  crowds?.reset(testingFrom ? 1 : undefined)
   ghost.setRecord(run.best)
   skids.clear()
   dust.clear()
@@ -810,6 +820,12 @@ function frame(now: number): void {
     dust.update(dt, carView.wheelGround, curr)
     rig.update(dt, carView.pos.x, carView.pos.y, carView.pos.z, curr.vx, curr.vz)
     weatherView.update(dt, rig.camera, carView.pos, carView.root.rotation.y)
+    if (crowds && mode !== 'roam') {
+      crowdCars.length = 0
+      crowdCars.push(curr)
+      if (mode === 'round') for (const e of round!.entrants) if (!e.isPlayer && isOnRoad(e)) crowdCars.push(e.state)
+      crowds.update(dt, crowdCars, curr.x, curr.z)
+    }
     hud.setSpeed(curr.speed)
     hud.tick(dt)
     if (mode === 'roam') {

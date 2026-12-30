@@ -12,6 +12,8 @@
  * GROUND: brush the ground beside the Road up or down a level at a time, or flat again (src/sim/ground.ts). Each
  * stroke moves the ground it covers by one step, and never moves the Road.
  *
+ * CROWD: paint people on or beside the Road, or rub them out (src/sim/crowd.ts). In a race they scatter.
+ *
  * SCENERY: place assets from the catalogue (src/assets/catalogue.json). Tap one to drop it in the middle of the view; tap a
  * placed model to select it, drag it to move it, rotate, duplicate or delete it.
  *
@@ -27,6 +29,7 @@ import { assetById, CATALOGUE } from '../assets/catalogue'
 import { GROUPS, type Group as AssetGroup } from '../assets/recipe'
 import { acrossRoad } from '../assets/onRoad'
 import { assetThumb, catalogueMesh } from '../render/assetMesh'
+import { CrowdView } from '../render/crowdView'
 import { disposeScenery, roadAssetMesh, roadSpot } from '../render/scenery'
 import { buildRoadOverlay, buildTrackView, disposeGroup } from '../render/trackView'
 import { drawRoad, type DrawnRoad } from '../sim/drawRoad'
@@ -41,6 +44,7 @@ import {
   type PieceTrackData,
 } from '../sim/pieces'
 import { jointHeights, liftRoad, paintRoad, pieceNear, removeRoundabout, rotateStage, stampRoundabout, type Stamp } from '../sim/roadEdit'
+import { eraseCrowd, MOST_PEOPLE, paintCrowd, readCrowd } from '../sim/crowd'
 import { cellsUnder, groundHeight, MAX_LEVEL, readGround, shapeGround, type GroundOp } from '../sim/ground'
 import { makeGroundSample, roadSurface, SURFACES, Track, type SceneryItem, type SurfaceName } from '../sim/track'
 import { deleteUserTrack, findTrack, isPieceTrack, listTracks, saveUserTrack } from '../tracks/registry'
@@ -69,13 +73,14 @@ const SNAP_POS = 1
 const SNAP_ROT = 15
 
 /** The toolbar. With no tool picked, dragging moves the view. */
-type Tool = 'draw' | 'lift' | 'paint' | 'stamp' | 'ground' | 'scenery'
+type Tool = 'draw' | 'lift' | 'paint' | 'stamp' | 'ground' | 'crowd' | 'scenery'
 const TOOLS: { id: Tool; label: string }[] = [
   { id: 'draw', label: 'DRAW' },
   { id: 'lift', label: 'ELEVATION' },
   { id: 'paint', label: 'SURFACE' },
   { id: 'stamp', label: 'ROUNDABOUT' },
   { id: 'ground', label: 'GROUND' },
+  { id: 'crowd', label: 'CROWD' },
   { id: 'scenery', label: 'SCENERY' },
 ]
 /** Ground brush: what it does, and how wide it is (radius, m). */
@@ -88,6 +93,17 @@ const GROUND_SIZES = [
   { r: 5, label: 'SMALL' },
   { r: 12, label: 'MEDIUM' },
   { r: 24, label: 'LARGE' },
+]
+/** Crowd brush: what it does, and how wide it is (radius, m). */
+type CrowdOp = 'paint' | 'erase'
+const CROWD_OPS: { id: CrowdOp; label: string }[] = [
+  { id: 'paint', label: 'PAINT' },
+  { id: 'erase', label: 'RUB OUT' },
+]
+const CROWD_SIZES = [
+  { r: 3, label: 'SMALL' },
+  { r: 6, label: 'MEDIUM' },
+  { r: 10, label: 'LARGE' },
 ]
 /** Elevation: how many pieces either side rise with the one you drag. */
 const SPREADS = [
@@ -162,6 +178,10 @@ export class Editor {
   private spread = 1
   private groundOp: GroundOp = 'lift'
   private groundSize = 12
+  private crowdOp: CrowdOp = 'paint'
+  private crowdSize = 3
+  /** Everyone painted so far, standing where they were put. */
+  private crowdView: CrowdView | null = null
   /** The brush's outline on the ground. */
   private readonly brush: LineLoop
   /** Painting or lifting under way: the Stage as it was, and what the pointer has hold of. */
@@ -194,6 +214,7 @@ export class Editor {
         done: Set<number>
         changed: boolean
       }
+    | { kind: 'crowd'; before: string; x: number; z: number; changed: boolean }
     | null = null
   /** The Road has changed under the pointer and needs drawing again. */
   private stale = false
@@ -350,6 +371,7 @@ export class Editor {
     this.el.style.display = 'none'
     this.host.scene.remove(this.group, this.sceneryGroup)
     this.clearGroup()
+    this.clearCrowd()
     for (const obj of this.itemObjs) if (obj.userData.fitted) disposeScenery(obj)
     this.sceneryGroup.clear()
     this.itemObjs = []
@@ -413,6 +435,14 @@ export class Editor {
         return
       case 'groundSize':
         this.groundSize = Number(v)
+        this.renderBar()
+        return
+      case 'crowdOp':
+        this.crowdOp = v as CrowdOp
+        this.renderBar()
+        return
+      case 'crowdSize':
+        this.crowdSize = Number(v)
         this.renderBar()
         return
       case 'trim':
@@ -528,6 +558,7 @@ export class Editor {
             ? d.scenery.filter((s) => s && typeof s.m === 'string' && isFinite(s.x) && isFinite(s.z)).map((s) => ({ m: s.m, x: +s.x, z: +s.z, r: +s.r || 0 }))
             : []
           const ground = readGround(d.ground)
+          const crowd = readCrowd(d.crowd)
           this.change(() => {
             this.data = {
               format: 'pieces',
@@ -536,6 +567,7 @@ export class Editor {
               pieces: explicitSurfaces(d.pieces),
               scenery,
               ...(ground ? { ground } : {}),
+              ...(crowd ? { crowd } : {}),
               ...(d.autoScenery === false ? { autoScenery: false } : {}),
             }
             this.sel = this.data.pieces.length - 1
@@ -773,10 +805,42 @@ export class Editor {
     this.stale = true
   }
 
+  /** Start painting people (or rubbing them out) under a screen point. */
+  private startCrowd(x: number, y: number): boolean {
+    if (!this.track || !this.screenToGround(x, y)) return false
+    const before = JSON.stringify({ data: this.data, sel: this.sel, scSel: this.scSel })
+    this.edit = { kind: 'crowd', before, x: this.hit.x, z: this.hit.z, changed: false }
+    this.crowdTo(this.hit.x, this.hit.z)
+    return true
+  }
+
+  private crowdTo(x: number, z: number): void {
+    const ed = this.edit
+    if (ed?.kind !== 'crowd') return
+    this.showBrush(x, this.hitHeight, z)
+    const was = this.data.crowd ?? []
+    let crowd = was
+    // Fill in between two pointer positions.
+    const steps = Math.max(1, Math.ceil(Math.hypot(x - ed.x, z - ed.z) / (this.crowdSize / 2)))
+    const brush = this.crowdOp === 'paint' ? paintCrowd : eraseCrowd
+    for (let k = 1; k <= steps; k++) crowd = brush(crowd, ed.x + ((x - ed.x) * k) / steps, ed.z + ((z - ed.z) * k) / steps, this.crowdSize)
+    ed.x = x
+    ed.z = z
+    if (crowd === was) return
+    this.data = { ...this.data, crowd }
+    if (!crowd.length) delete this.data.crowd
+    ed.changed = true
+    this.stale = true
+  }
+
+  private get brushSize(): number {
+    return this.tool === 'crowd' ? this.crowdSize : this.groundSize
+  }
+
   private showBrush(x: number, y: number, z: number): void {
     this.brush.visible = true
     this.brush.position.set(x, y + 0.2, z)
-    this.brush.scale.set(this.groundSize, 1, this.groundSize)
+    this.brush.scale.set(this.brushSize, 1, this.brushSize)
   }
 
   private moveEdit(x: number, y: number): void {
@@ -784,6 +848,10 @@ export class Editor {
     if (!ed) return
     if (ed.kind === 'ground') {
       if (this.screenToPlane(x, y, ed.h)) this.brushTo(this.hit.x, this.hit.z)
+      return
+    }
+    if (ed.kind === 'crowd') {
+      if (this.screenToGround(x, y)) this.crowdTo(this.hit.x, this.hit.z)
       return
     }
     if (ed.kind === 'stamp') {
@@ -827,8 +895,14 @@ export class Editor {
     const t0 = performance.now()
     if (t0 < this.nextDraw) return
     this.stale = false
-    this.fitStamp()
-    this.rebuild()
+    if (this.edit?.kind === 'crowd') {
+      // The Road hasn't changed: only the people need drawing again.
+      this.rebuildCrowd()
+      this.renderBar()
+    } else {
+      this.fitStamp()
+      this.rebuild()
+    }
     const t1 = performance.now()
     this.nextDraw = t1 + (t1 - t0)
   }
@@ -839,13 +913,14 @@ export class Editor {
     if (this.stale) this.fitStamp()
     this.edit = null
     this.stale = false
-    if (ed.kind === 'paint' || ed.kind === 'ground' ? ed.changed : ed.kind === 'lift' ? ed.levels !== 0 : ed.remove || ed.stamp) {
+    if (ed.kind === 'paint' || ed.kind === 'ground' || ed.kind === 'crowd' ? ed.changed : ed.kind === 'lift' ? ed.levels !== 0 : ed.remove || ed.stamp) {
       if (ed.kind === 'stamp') this.sel = this.data.pieces.length - 1
       this.pushSnapshot(ed.before)
       this.persist()
     }
     this.rebuild()
     if (ed.kind === 'stamp' && !ed.remove && !ed.stamp && ed.s !== null) this.flash('No room for a roundabout here')
+    if (ed.kind === 'crowd' && this.crowdOp === 'paint' && (this.data.crowd?.length ?? 0) >= MOST_PEOPLE * 2) this.flash(`That's the most people a Stage can hold`)
   }
 
   // ── Drawing ──────────────────────────────────────────
@@ -881,7 +956,7 @@ export class Editor {
       this.marker.position.set(at.x + Math.sin(h) * 3, at.e + 2, at.z + Math.cos(h) * 3)
       this.marker.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), new Vector3(Math.sin(h), 0, Math.cos(h)))
       this.group.add(this.marker)
-    } else if (this.tool === 'ground') this.group.add(this.brush)
+    } else if (this.tool === 'ground' || this.tool === 'crowd') this.group.add(this.brush)
     else if (this.tool === 'lift') {
       // Height is hard to see from this camera: tint raised Road amber and lowered Road blue, deeper with height.
       const hs = jointHeights(this.data.pieces)
@@ -899,7 +974,26 @@ export class Editor {
       }
     }
     this.rebuildScenery()
+    this.rebuildCrowd()
     this.renderBar()
+  }
+
+  private clearCrowd(): void {
+    if (!this.crowdView) return
+    this.host.scene.remove(this.crowdView.mesh)
+    this.crowdView.dispose()
+    this.crowdView = null
+  }
+
+  /** Everyone painted, as they stand before a race. */
+  private rebuildCrowd(): void {
+    this.clearCrowd()
+    const view = this.track && CrowdView.of(this.track, this.data.crowd)
+    if (!view) return
+    view.reset(1)
+    this.host.lighting.prepareObject(view.mesh)
+    this.host.scene.add(view.mesh)
+    this.crowdView = view
   }
 
   /** Index of the Track sample at distance s. */
@@ -1017,6 +1111,12 @@ export class Editor {
         `<div class="ed-chips">${GROUND_OPS.map((o) => `<button data-a="groundOp" data-v="${o.id}" class="chip ${this.groundOp === o.id ? 'on' : ''}">${o.label}</button>`).join('')}</div>` +
         `<div class="ed-chips">${GROUND_SIZES.map((o) => `<button data-a="groundSize" data-v="${o.r}" class="chip ${this.groundSize === o.r ? 'on' : ''}">${o.label}</button>`).join('')}</div>`
       hint = { lift: 'Drag to lift the ground a step', push: 'Drag to push the ground down a step', flatten: 'Drag to flatten the ground' }[this.groundOp]
+    } else if (this.tool === 'crowd') {
+      const people = (this.data.crowd?.length ?? 0) / 2
+      this.attrsEl.innerHTML =
+        `<div class="ed-chips">${CROWD_OPS.map((o) => `<button data-a="crowdOp" data-v="${o.id}" class="chip ${this.crowdOp === o.id ? 'on' : ''}">${o.label}</button>`).join('')}</div>` +
+        `<div class="ed-chips">${CROWD_SIZES.map((o) => `<button data-a="crowdSize" data-v="${o.r}" class="chip ${this.crowdSize === o.r ? 'on' : ''}">${o.label}</button>`).join('')}</div>`
+      hint = `${this.crowdOp === 'paint' ? 'Drag to paint people' : 'Drag to rub people out'} · <b>${people}</b> so far`
     } else {
       this.attrsEl.innerHTML = ''
       if (this.tool === 'stamp') {
@@ -1206,6 +1306,8 @@ export class Editor {
         if (this.startStamp(e.clientX, e.clientY)) this.penId = e.pointerId
       } else if (this.tool === 'ground') {
         if (this.startGround(e.clientX, e.clientY)) this.penId = e.pointerId
+      } else if (this.tool === 'crowd') {
+        if (this.startCrowd(e.clientX, e.clientY)) this.penId = e.pointerId
       } else if (this.tool === 'paint' || this.tool === 'lift') {
         // On the Road the tool takes hold; anywhere else pans.
         const s = this.roadAt(e.clientX, e.clientY)
@@ -1230,7 +1332,7 @@ export class Editor {
 
   private move(e: PointerEvent): void {
     const p = this.ptrs.get(e.pointerId)
-    if (this.active && !p && this.tool === 'ground' && e.pointerType === 'mouse' && this.screenToGround(e.clientX, e.clientY)) {
+    if (this.active && !p && (this.tool === 'ground' || this.tool === 'crowd') && e.pointerType === 'mouse' && this.screenToGround(e.clientX, e.clientY)) {
       this.showBrush(this.hit.x, this.hitHeight, this.hit.z)
     }
     if (!this.active || !p) return
