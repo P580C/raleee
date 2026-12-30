@@ -23,7 +23,7 @@ import { SkidMarks } from './render/skidMarks'
 import { WeatherView } from './render/weatherView'
 import { GhostView } from './render/ghostView'
 import { LocalRecordStore } from './records'
-import { stageFingerprint, TimeTrialRun } from './sim/timeTrial'
+import { TimeTrialRun } from './sim/timeTrial'
 import { rollTime, rollWeather, weatherGrip, type TimeOfDay, type Weather } from './sim/weather'
 import { Dust } from './render/dust'
 import { buildScenery, disposeScenery, obstacleLines } from './render/scenery'
@@ -31,7 +31,7 @@ import { buildGroundShadow, buildTrackView, disposeGroup } from './render/trackV
 import { buildSnowDrifts } from './render/snowDrifts'
 import { Track } from './sim/track'
 import { CarState, placeCar, SIM_DT, stepCar } from './sim/vehicle'
-import { findTrack, listTracks, trackDataOf } from './tracks/registry'
+import { fingerprintOf, findTrack, listTracks, trackDataOf } from './tracks/registry'
 import { loadTuningOverrides } from './tuning'
 import { createDebugPanel } from './ui/debugPanel'
 import { FpsMeter } from './ui/fpsMeter'
@@ -220,7 +220,7 @@ function loadStage(id: string, force = false): void {
     prev,
     curr,
     stageId: entry.id,
-    fingerprint: stageFingerprint(entry.source),
+    fingerprint: fingerprintOf(entry),
     store: records,
     onTeleport: () => {
       carView.update(curr, curr, 1)
@@ -261,7 +261,7 @@ const menu = new Menu(app, {
   bestFor(trackId, carId) {
     const entry = findTrack(trackId)
     const rec = records.get(trackId, carId)
-    return entry && rec && rec.fingerprint === stageFingerprint(entry.source) ? rec.time : null
+    return entry && rec && rec.fingerprint === fingerprintOf(entry) ? rec.time : null
   },
   championship: () => openChampionship(),
   freeRoam: () => startRoam(),

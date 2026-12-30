@@ -56,5 +56,9 @@
     {"k":"bend45","t":"L"},
     {"k":"straight"},
     {"k":"straight"}
+  ],
+  "scenery": [
+    {"m": "gate-start", "x": 0, "z": 0, "r": 45},
+    {"m": "gate-finish", "x": -1048.96, "z": -1372.37, "r": 45}
   ]
 }

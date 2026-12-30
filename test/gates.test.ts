@@ -6,7 +6,7 @@ import { cellsUnder, LEVEL, shapeGround } from '../src/sim/ground'
 import { parsePieces, piecesToTrackData, type PieceTrackData } from '../src/sim/pieces'
 import { makeGroundSample, Track, type SceneryItem } from '../src/sim/track'
 import { CarState, placeCar, SIM_DT, stepCar } from '../src/sim/vehicle'
-import { listTracks, trackDataOf } from '../src/tracks/registry'
+import { fingerprintOf, listTracks, trackDataOf } from '../src/tracks/registry'
 
 // Heading 0 = +z: the start line is at the origin and the Road runs up the z axis.
 const stage = (src: string): PieceTrackData => ({ format: 'pieces', name: 't', heading: 0, pieces: parsePieces(src) })
@@ -99,5 +99,25 @@ describe('gates', () => {
     }
     expect(low(stage('S S S S'))).toBeCloseTo(-0.5, 3)
     expect(low(d)).toBeCloseTo(-2 * LEVEL - 0.5, 3)
+  })
+
+  it('mark the start and finish of every built-in Stage, and keep the records set before they did', () => {
+    // Fingerprints of the Stages as they were without gates.
+    const before: Record<string, string> = { valley: '3efd6e1e', sprint: '057ec7d8', classic: '923cde40' }
+    const entries = listTracks().filter((e) => e.builtIn)
+    expect(entries.map((e) => e.id).sort()).toEqual(Object.keys(before).sort())
+    for (const e of entries) {
+      const t = new Track(trackDataOf(e))
+      const { scenery } = e.source
+      expect(scenery!.map((it) => it.m)).toEqual(['gate-start', 'gate-finish'])
+      for (const [k, i] of [t.startIdx, t.finishIdx].entries()) {
+        const { x, z, r } = scenery![k]
+        expect(Math.hypot(x - t.px[i], z - t.pz[i])).toBeLessThan(0.05)
+        expect(Math.cos(((acrossRoad(t, x, z, r)!.r - r) * Math.PI) / 180)).toBeGreaterThan(0.99)
+      }
+      expect(fingerprintOf(e)).toBe(before[e.id])
+      const more = { ...e, source: { ...e.source, scenery: [...scenery!, { m: 'rocks-red', x: 0, z: 0, r: 0 }] } }
+      expect(fingerprintOf(more as typeof e)).not.toBe(before[e.id])
+    }
   })
 })

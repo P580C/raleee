@@ -17,5 +17,9 @@
     {"k":"bend45","t":"L","surface":"tarmac"},
     {"k":"straight"},
     {"k":"straight"}
+  ],
+  "scenery": [
+    {"m": "gate-start", "x": 0, "z": 0, "r": 45},
+    {"m": "gate-finish", "x": -314.63, "z": -444.9, "r": 45}
   ]
 }
