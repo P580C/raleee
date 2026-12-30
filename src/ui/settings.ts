@@ -11,6 +11,8 @@ export interface Settings {
   sound: boolean
   /** Simulated engine sound; off = the simple engine, which costs almost nothing. */
   engineSim: boolean
+  /** Miniature look: the top and bottom of the screen out of focus, as if the Stage were a model. */
+  miniature: boolean
 }
 
 const KEY = 'raleee.settings'
@@ -22,6 +24,7 @@ export const settings: Settings = {
   haptics: true,
   sound: true,
   engineSim: true,
+  miniature: true,
 }
 
 export function loadSettings(): void {

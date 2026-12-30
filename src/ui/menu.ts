@@ -120,7 +120,10 @@ export class Menu {
         </div>
         <p class="menu-credit">Engine sounds: <a href="https://github.com/Meenic/firing-order" target="_blank" rel="noopener">Firing Order</a> by Meenic (<a href="licences/firing-order.txt" target="_blank" rel="noopener">MIT licence</a>)</p>
       </div>
-      <button class="menu-sound" aria-label="Sound"></button>`
+      <div class="menu-toggles">
+        <button class="menu-sound" aria-label="Sound"></button>
+        <button class="menu-blur" aria-label="Miniature blur"></button>
+      </div>`
     parent.appendChild(el)
     this.el = el
     this.tracksEl = el.querySelector('.menu-tracks')!
@@ -143,6 +146,17 @@ export class Menu {
       saveSettings()
       showSound()
       act.sound(settings.sound)
+    })
+    const blurBtn = el.querySelector<HTMLButtonElement>('.menu-blur')!
+    const showBlur = () => {
+      blurBtn.textContent = settings.miniature ? 'BLUR ON' : 'BLUR OFF'
+      blurBtn.classList.toggle('off', !settings.miniature)
+    }
+    showBlur()
+    blurBtn.addEventListener('click', () => {
+      settings.miniature = !settings.miniature
+      saveSettings()
+      showBlur()
     })
     this.editBtn.addEventListener('click', () => {
       const t = listTracks().find((x) => x.id === this.trackId)

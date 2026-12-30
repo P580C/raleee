@@ -32,7 +32,7 @@ export interface Look {
   ao: number
   /** AO radius (m). */
   aoRadius: number
-  /** Depth of field (tilt-shift), focused on the car. 0 = off. */
+  /** Miniature look: how soft the top and bottom of the screen are (miniature.ts). 0 = off. */
   dof: number
   /** Bloom on the brightest highlights. 0 = off. */
   bloom: number
@@ -48,13 +48,13 @@ export const LOOKS: { label: string; values: Look }[] = [
   { label: 'GI look', values: { environment: 'studio', shadowType: 'pcss', toneMap: 'neutral', sunWarmth: 0, skyHaze: 2, sunSize: 8, shadowStrength: 0.8, sunIntensity: 1.4, sunElevation: 55, sunAzimuth: -45 + AZ, skyLight: 1.7, ao: 2.5, aoRadius: 1.8, exposure: 1.05, bounce: 0.4, glow: 0, dof: 0, bloom: 0 } },
   { label: 'Overcast', values: { environment: 'studio', shadowType: 'vsm', toneMap: 'agx', sunWarmth: 0, skyHaze: 2, sunSize: 12, shadowStrength: 0.6, sunIntensity: 0.9, sunElevation: 70, sunAzimuth: -30 + AZ, skyLight: 2.2, ao: 2, aoRadius: 2.6, exposure: 1.1, bounce: 0, glow: 0, dof: 0, bloom: 0 } },
   { label: 'Outdoor', values: { environment: 'sky', shadowType: 'pcss', toneMap: 'neutral', sunWarmth: 0.55, skyHaze: 2.5, sunSize: 3, shadowStrength: 0.9, sunIntensity: 2.6, sunElevation: 22, sunAzimuth: -45 + AZ, skyLight: 1, ao: 2, aoRadius: 1.8, exposure: 1, bounce: 0.7, glow: 0.6, dof: 0.5, bloom: 0.15 } },
-  // Outdoor without the post-processing chain (AO, DoF, bloom): ~4x cheaper per frame. Not in the mini-game.
-  { label: 'Outdoor lite', values: { environment: 'sky', shadowType: 'pcss', toneMap: 'neutral', sunWarmth: 0.55, skyHaze: 2.5, sunSize: 3, shadowStrength: 0.9, sunIntensity: 2.6, sunElevation: 22, sunAzimuth: -45 + AZ, skyLight: 1, ao: 0, aoRadius: 1.8, exposure: 1, bounce: 0.7, glow: 0.6, dof: 0, bloom: 0 } },
+  // Outdoor without the post-processing chain (AO, bloom): ~4x cheaper per frame. Not in the mini-game.
+  { label: 'Outdoor lite', values: { environment: 'sky', shadowType: 'pcss', toneMap: 'neutral', sunWarmth: 0.55, skyHaze: 2.5, sunSize: 3, shadowStrength: 0.9, sunIntensity: 2.6, sunElevation: 22, sunAzimuth: -45 + AZ, skyLight: 1, ao: 0, aoRadius: 1.8, exposure: 1, bounce: 0.7, glow: 0.6, dof: 0.7, bloom: 0 } },
 ]
 
 /**
- * Default look: "Outdoor lite" (low warm sun, sky fill, contact shadows, plastic glow, no post-processing).
- * Full "Outdoor" adds AO, tilt-shift DoF and bloom but measured ~30 ms a frame even on an M4 Mac.
+ * Default look: "Outdoor lite" (low warm sun, sky fill, contact shadows, plastic glow, the cheap miniature blur).
+ * Full "Outdoor" adds AO and bloom but measured ~30 ms a frame even on an M4 Mac.
  */
 export const lookDefaults: Readonly<Look> = Object.freeze({ ...LOOKS[5].values })
 /** Live look values. Mutated in place. */
