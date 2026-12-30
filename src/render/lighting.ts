@@ -1,5 +1,5 @@
 /**
- * Lights, shadows, environment fill, ambient occlusion, depth of field, bloom and tone mapping, all driven
+ * Lights, shadows, environment fill, ambient occlusion, miniature blur, bloom and tone mapping, all driven
  * live from `look`. Ported from the Brick Snap Lab mini-game (src/lighting.ts there) so both games share
  * one look; converted to metres, an orthographic camera, and a sun + shadow map that follow the car.
  *
@@ -25,7 +25,6 @@ import {
   PMREMGenerator,
   type Scene,
   ShaderChunk,
-  type IUniform,
   Vector2,
   Vector3,
   VSMShadowMap,
@@ -34,7 +33,6 @@ import {
 } from 'three'
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js'
 import { Sky } from 'three/examples/jsm/objects/Sky.js'
-import { BokehPass } from 'three/examples/jsm/postprocessing/BokehPass.js'
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js'
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
@@ -42,6 +40,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { look } from './look'
 import { plasticUniforms } from './materials'
+import { Miniature } from './miniature'
 
 // ---------- Contact-hardening soft shadows (PCSS) ----------
 // Patched into three's PCF shadow path before any material compiles. Enabled per material by the
@@ -102,9 +101,6 @@ const BLOCKER_H = 2.6
 const HEMI_BASE = 0.9
 const ENV_BASE = 0.55
 const BOUNCE_ALBEDO = 0.5
-// Depth of field: blur = (focus depth - pixel depth) x aperture, clamped to maxblur (UV).
-const DOF_APERTURE = 5e-4
-const DOF_MAXBLUR = 0.012
 /** Floor colour around the road. */
 export const BACKGROUND = '#eae9f2'
 
@@ -137,7 +133,6 @@ export class Lighting {
   private skyEnvKey = ''
   private readonly composer: EffectComposer
   private readonly gtao: GTAOPass
-  private readonly bokeh: BokehPass
   private readonly bloom: UnrealBloomPass
   private appliedShadow: string | null = null
   private sunScale = 1
@@ -148,7 +143,10 @@ export class Lighting {
   private readonly lightUp = new Vector3()
   private readonly focus = new Vector3()
   private readonly clip = new Box3()
-  private readonly fwd = new Vector3()
+  private readonly car = new Vector3()
+  private readonly miniature: Miniature
+  /** Whether look.dof is drawn: on while racing, off in the editor and when the player turns it off. */
+  miniatureOn = false
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -175,7 +173,7 @@ export class Lighting {
     sun.shadow.normalBias = 0.05
     scene.add(this.hemi, this.bounceLight, sun, sun.target)
 
-    // Post chain, used only when AO, DoF or bloom is on.
+    // Post chain, used only when AO or bloom is on.
     const size = renderer.getSize(new Vector2())
     const pr = renderer.getPixelRatio()
     this.composer = new EffectComposer(renderer, new WebGLRenderTarget(size.x * pr, size.y * pr, { type: HalfFloatType, samples: 4, stencilBuffer: true }))
@@ -183,15 +181,10 @@ export class Lighting {
     this.gtao = new GTAOPass(scene, camera, size.x, size.y)
     this.composer.addPass(this.gtao)
     if (new URLSearchParams(location.search).get('ao') === 'debug') this.gtao.output = GTAOPass.OUTPUT.Denoise
-    this.bokeh = new BokehPass(scene, camera, { focus: 100, aperture: 0, maxblur: DOF_MAXBLUR })
-    // Orthographic camera: linear depth, and the aspect comes from the viewport (camera.aspect is undefined).
-    const bm = (this.bokeh as unknown as { materialBokeh: { defines: Record<string, number>; needsUpdate: boolean } }).materialBokeh
-    bm.defines.PERSPECTIVE_CAMERA = 0
-    bm.needsUpdate = true
-    this.composer.addPass(this.bokeh)
     this.bloom = new UnrealBloomPass(new Vector2(size.x, size.y), 0, 0.4, 0.9)
     this.composer.addPass(this.bloom)
     this.composer.addPass(new OutputPass())
+    this.miniature = new Miniature(renderer)
     this.apply()
   }
 
@@ -216,8 +209,6 @@ export class Lighting {
   resize(width: number, height: number): void {
     this.composer.setPixelRatio(this.renderer.getPixelRatio())
     this.composer.setSize(width, height)
-    const u = this.bokeh.uniforms as Record<string, IUniform>
-    u.aspect.value = width / height
   }
 
   /** Give a material created after start-up the current shadow setup. */
@@ -307,15 +298,13 @@ export class Lighting {
     this.gtao.blendIntensity = 1
     this.gtao.updateGtaoMaterial({ radius: look.aoRadius, thickness: look.aoRadius, distanceFallOff: 1, scale: look.ao })
     this.gtao.enabled = look.ao > 0
-    this.bokeh.enabled = look.dof > 0
-    ;(this.bokeh.uniforms as Record<string, IUniform>).aperture.value = look.dof * DOF_APERTURE
     this.bloom.enabled = look.bloom > 0
     this.bloom.strength = look.bloom
   }
 
   /**
    * Call once per frame after the camera moved. `fx, fy, fz` is the car: the sun and its shadow map are
-   * centred a little up-screen of it, and depth of field focuses on it.
+   * centred a little up-screen of it, and the miniature blur keeps it sharp.
    */
   update(fx: number, fy: number, fz: number, upX: number, upZ: number): void {
     // Centre the shadow box ahead (up-screen) of the car, where most of the visible stage is.
@@ -333,16 +322,13 @@ export class Lighting {
       this.clip.max.set(fx + 120, fy + 40, fz + 120)
       this.gtao.setSceneClipBox(this.clip)
     }
-    if (look.dof > 0) {
-      this.camera.getWorldDirection(this.fwd)
-      const depth = (fx - this.camera.position.x) * this.fwd.x + (fy - this.camera.position.y) * this.fwd.y + (fz - this.camera.position.z) * this.fwd.z
-      ;(this.bokeh.uniforms as Record<string, IUniform>).focus.value = depth
-    }
+    this.car.set(fx, fy, fz)
   }
 
-  /** Render one frame: straight to screen, or through the composer when any effect is on. */
+  /** Render one frame: straight to screen, or through the composer for AO and bloom; then the miniature blur. */
   render(): void {
-    if (look.ao > 0 || look.dof > 0 || look.bloom > 0) this.composer.render()
+    if (look.ao > 0 || look.bloom > 0) this.composer.render()
     else this.renderer.render(this.scene, this.camera)
+    if (this.miniatureOn && look.dof > 0) this.miniature.render(this.car.project(this.camera).y * 0.5 + 0.5, look.dof)
   }
 }

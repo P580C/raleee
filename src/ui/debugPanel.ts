@@ -237,6 +237,10 @@ export function createDebugPanel(parent: HTMLElement, onLookChanged: () => void,
     saveSettings()
     onSettingsChanged()
   })
+  checkbox(sGroup, 'Miniature blur (amount: dof, under Look)', settings.miniature, (v) => {
+    settings.miniature = v
+    saveSettings()
+  })
   checkbox(sGroup, 'Haptics', settings.haptics, (v) => {
     settings.haptics = v
     saveSettings()

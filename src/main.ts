@@ -899,6 +899,7 @@ function frame(now: number): void {
     lighting.update(carView.pos.x, carView.pos.y, carView.pos.z, SCREEN_UP.x, SCREEN_UP.z)
   }
   const renderStart = performance.now()
+  lighting.miniatureOn = settings.miniature && mode !== 'editor'
   lighting.render()
   fpsMeter?.frame(frameMs, simMs, performance.now() - renderStart)
 }

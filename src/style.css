@@ -1431,10 +1431,22 @@ body {
 .menu-credit a {
   color: inherit;
 }
-.menu-sound {
+.menu-toggles {
   position: absolute;
   top: calc(10px + env(safe-area-inset-top));
   left: calc(10px + env(safe-area-inset-left));
+  right: calc(10px + env(safe-area-inset-right));
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+/* On a phone the logo is as wide as the screen: keep it below the two buttons. */
+@media (max-width: 520px) {
+  .menu .menu-logo {
+    margin-top: calc(46px + env(safe-area-inset-top));
+  }
+}
+.menu-toggles button {
   height: 30px;
   padding: 0 10px;
   border-radius: 15px;
@@ -1448,7 +1460,7 @@ body {
   cursor: pointer;
   pointer-events: auto;
 }
-.menu-sound.off {
+.menu-toggles button.off {
   opacity: 0.55;
 }
 
