@@ -3,7 +3,7 @@ import { PALETTE } from '../palette'
 import { recipe } from '../recipe'
 
 const PINE_GREEN = { green: PALETTE.pine, olive: PALETTE.olive } as const
-const LEAF = { green: PALETTE.leaf, autumn: PALETTE.autumn } as const
+const LEAF = { green: PALETTE.leaf, autumn: PALETTE.autumn, forest: PALETTE.forest, moss: PALETTE.moss } as const
 
 /** A pine: cones stacked up a short trunk, with snow lying on the upper part of each if you like. */
 export const pine = recipe({
@@ -53,7 +53,7 @@ export const roundTree = recipe({
     width: { label: 'Width', min: 0.5, max: 1.6, step: 0.05, default: 1 },
     trunk: { label: 'Bare trunk', min: 0.1, max: 0.5, step: 0.01, default: 0.28 },
     rough: { label: 'Roughness', min: 0, max: 0.3, step: 0.01, default: 0.09 },
-    colour: { label: 'Colour', options: ['green', 'autumn'], default: 'green' },
+    colour: { label: 'Colour', options: ['green', 'autumn', 'forest', 'moss'], default: 'green' },
   },
   build(kit, s) {
     const bare = s.height * s.trunk
@@ -99,6 +99,29 @@ export const deadTree = recipe({
       const mid: V3 = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2, (from[2] + to[2]) / 2]
       const b = a + (i % 2 ? 1 : -1)
       kit.limb(mid, [mid[0] + Math.sin(b) * out * 0.5, mid[1] + rise * 0.4, mid[2] + Math.cos(b) * out * 0.5], r * 0.6, r * 0.2, PALETTE.deadWood)
+    }
+  },
+})
+
+/** A low bush: a few leafy lumps growing together. */
+export const bush = recipe({
+  label: 'Bush',
+  group: 'trees',
+  sits: 'ground',
+  centred: true,
+  settings: {
+    size: { label: 'Size', min: 1, max: 3, step: 0.1, default: 1.6 },
+    lumps: { label: 'Lumps', min: 1, max: 5, step: 1, default: 3 },
+    colour: { label: 'Colour', options: ['forest', 'moss', 'green', 'autumn'], default: 'forest' },
+  },
+  build(kit, s) {
+    const first = kit.between(0, Math.PI * 2)
+    for (let i = 0; i < s.lumps; i++) {
+      const r = s.size * (i ? kit.between(0.55, 0.75) : 1)
+      const a = first + i * 2.3
+      const away = i ? s.size * 0.85 : 0
+      const points = kit.lump([Math.sin(a) * away, r * 0.55, Math.cos(a) * away], [r, r * 0.85, r], LEAF[s.colour], { rough: 0.1, rooted: true, turn: a })
+      kit.solidAround(points)
     }
   },
 })
