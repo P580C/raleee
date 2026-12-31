@@ -11,7 +11,9 @@ import { plant } from '../assets/planting'
 import { makeObstacle, type Obstacle } from '../sim/obstacles'
 import { groundHeight } from '../sim/ground'
 import { makeGroundSample, type SceneryItem, type Track } from '../sim/track'
+import { planPatrol, SwarmGenerators, MACHINE_RADIUS, type Patrol } from '../sim/swarmGenerator'
 import { ASSET_MATERIAL } from './assetMesh'
+import { SwarmGeneratorView } from './swarmGeneratorView'
 
 /** Length of Road whose Scenery is drawn as one mesh (m). */
 const STRETCH = 250
@@ -73,13 +75,47 @@ export function roadAssetMesh(track: Track, asset: PlaceableAsset, spot: RoadSpo
 }
 
 /**
+ * The loop of every swarm generator among `items`, in order, clear of the Road, of what is solid, of the
+ * Crowds and of each other.
+ */
+export function planPatrols(track: Track, items: readonly SceneryItem[], solid: readonly Obstacle[], crowd: readonly number[] = []): Map<SceneryItem, Patrol> {
+  const out = new Map<SceneryItem, Patrol>()
+  const machines = items.filter((it) => assetById(it.m)?.moves)
+  if (!machines.length) return out
+  const people: number[] = []
+  for (let i = 0; i < crowd.length; i += 2) people.push(crowd[i], crowd[i + 1], 1)
+  /** Ground each machine needs: where it was placed, then its loop. */
+  const taken = new Map(machines.map((it) => [it, [it.x, it.z, MACHINE_RADIUS]]))
+  for (const it of machines) {
+    const others = machines.flatMap((o) => (o === it ? [] : taken.get(o)!))
+    const p = planPatrol(track, it.x, it.z, (it.r * Math.PI) / 180, solid, [...people, ...others])
+    for (let i = 0; i < p.route.length; i += 2) taken.get(it)!.push(p.route[i], p.route[i + 1], MACHINE_RADIUS)
+    out.set(it, p)
+  }
+  return out
+}
+
+/** What a car (or a machine) can hit of the Scenery placed by hand. */
+export function placedObstacles(track: Track, items: readonly SceneryItem[]): Obstacle[] {
+  const g = makeGroundSample()
+  return items.flatMap((it) => {
+    const asset = assetById(it.m)
+    if (!asset || asset.moves) return []
+    const spot = roadSpot(track, asset, it)
+    if (spot) return fitToRoad(track, asset, spot).solids.map((s) => makeObstacle(s.pts, s.top - s.base, 0, s.base, 0, 0))
+    const y = groundHeight(track, it.x, it.z, g)
+    return asset.solids.map((s) => makeObstacle(s.outline, s.top, it.x, y, it.z, (it.r * Math.PI) / 180))
+  })
+}
+
+/**
  * Build a Stage's Scenery, or one Free Roam chunk's (`road` is then the whole Road, to keep clear of, and
  * `seed` makes each chunk different).
  */
 export function buildScenery(
   track: Track,
-  opts: { scenery?: SceneryItem[]; autoScenery?: boolean; road?: Track; seed?: number } = {},
-): { group: Group; obstacles: Obstacle[] } {
+  opts: { scenery?: SceneryItem[]; crowd?: number[]; autoScenery?: boolean; road?: Track; seed?: number } = {},
+): { group: Group; obstacles: Obstacle[]; swarm: SwarmGeneratorView | null } {
   const group = new Group()
   const obstacles: Obstacle[] = []
   const stretches = new Map<number, Placement[]>()
@@ -113,10 +149,23 @@ export function buildScenery(
   for (const it of opts.scenery ?? []) {
     const asset = assetById(it.m)
     if (!asset) continue // no longer in the catalogue
+    if (asset.moves) continue
     placed.push({ x: it.x, z: it.z, r: asset.radius })
     const spot = roadSpot(track, asset, it)
     if (spot) addToRoad(asset, spot)
     else add(asset, it.x, it.z, (it.r * Math.PI) / 180)
+  }
+  // Before anything is planted, so rocks and trees leave the machines' loops clear.
+  const patrols = planPatrols(track, opts.scenery ?? [], obstacles, opts.crowd)
+  let swarm: SwarmGeneratorView | null = null
+  if (patrols.size) {
+    for (const [it, p] of patrols) {
+      placed.push({ x: it.x, z: it.z, r: MACHINE_RADIUS + 1 })
+      for (let i = 0; i < p.route.length; i += 2) placed.push({ x: p.route[i], z: p.route[i + 1], r: MACHINE_RADIUS + 1.5 })
+    }
+    const asset = assetById([...patrols.keys()][0].m)!
+    swarm = new SwarmGeneratorView(asset, new SwarmGenerators([...patrols.values()], asset.solids[0]))
+    group.add(...swarm.meshes)
   }
   if (opts.autoScenery !== false) {
     for (const p of plant(track, { seed: opts.seed, road: opts.road, placed })) {
@@ -125,7 +174,7 @@ export function buildScenery(
     }
   }
   for (const items of stretches.values()) group.add(mergedMesh(items))
-  return { group, obstacles }
+  return { group, obstacles, swarm }
 }
 
 /** Free a buildScenery group (its material is shared, and stays). */

@@ -27,6 +27,7 @@ import { LocalRecordStore } from './records'
 import { TimeTrialRun } from './sim/timeTrial'
 import { rollTime, rollWeather, weatherGrip, type TimeOfDay, type Weather } from './sim/weather'
 import { Dust } from './render/dust'
+import type { SwarmGeneratorView } from './render/swarmGeneratorView'
 import { buildScenery, disposeScenery, obstacleLines } from './render/scenery'
 import { buildGroundShadow, buildTrackView, disposeGroup } from './render/trackView'
 import { buildSnowDrifts } from './render/snowDrifts'
@@ -178,6 +179,8 @@ let trackGroup: Group | null = null
 let sceneryGroup: Group | null = null
 /** The Stage's Crowds (their mesh is in sceneryGroup). */
 let crowds: CrowdView | null = null
+/** The Stage's swarm generators (their meshes are in sceneryGroup). */
+let swarm: SwarmGeneratorView | null = null
 /** Every car on the Road, for the Crowds (reused). */
 const crowdCars: CarState[] = []
 let debugLines: Group | null = null
@@ -235,8 +238,11 @@ function loadStage(id: string, force = false): void {
     },
   })
   placeAtStart()
-  const { group, obstacles } = buildScenery(track, data)
+  const { group, obstacles, swarm: machines } = buildScenery(track, data)
   track.obstacles = obstacles
+  swarm?.dispose()
+  swarm = machines
+  track.movers = swarm?.swarm.solids ?? []
   crowds?.dispose()
   crowds = CrowdView.of(track, data.crowd)
   if (crowds) group.add(crowds.mesh)
@@ -543,6 +549,7 @@ function startRound(): void {
   hud.setRestartVisible(false)
   setRaceUi(true)
   roundSplits = 0
+  swarm?.reset()
   sheetShown = false
   roundPaused = false
   input.consumeRestart()
@@ -641,6 +648,7 @@ function restartRun(): void {
   run.restart()
   // A test drive from the editor always has them where they were placed.
   crowds?.reset(testingFrom ? 1 : undefined)
+  swarm?.reset()
   ghost.setRecord(run.best)
   skids.clear()
   dust.clear()
@@ -697,6 +705,10 @@ if (debug)
     },
     get free() {
       return free
+    },
+    /** The Stage's swarm generators (raleee.swarm.swarm.step(10) moves them on 10 s). */
+    get swarm() {
+      return swarm
     },
     /** Put the car on the Road `s` metres past the start line (looking at part of a Stage). */
     jump(s: number) {
@@ -768,6 +780,7 @@ function frame(now: number): void {
     const simStart = performance.now()
     acc += dt
     while (acc >= SIM_DT) {
+      if (mode !== 'roam') swarm?.swarm.step(SIM_DT)
       if (mode === 'round') round!.step(c, SIM_DT)
       else if (mode === 'roam') free!.step(c, SIM_DT)
       else {
@@ -820,6 +833,7 @@ function frame(now: number): void {
     dust.update(dt, carView.wheelGround, curr)
     rig.update(dt, carView.pos.x, carView.pos.y, carView.pos.z, curr.vx, curr.vz)
     weatherView.update(dt, rig.camera, carView.pos, carView.root.rotation.y)
+    if (mode !== 'roam') swarm?.update(SIM_DT - acc, curr.x, curr.z)
     if (crowds && mode !== 'roam') {
       crowdCars.length = 0
       crowdCars.push(curr)

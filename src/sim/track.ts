@@ -150,6 +150,8 @@ export class Track {
   wet = 0
   /** Scenery the car can hit. Filled in by whoever places scenery (static after that). */
   obstacles: Obstacle[] = []
+  /** Things that move and the car can hit (swarm generators): few, and moved in place. */
+  movers: readonly Obstacle[] = []
   readonly junctions: Junction[]
   /** Shaped ground, or null on a Stage without any. */
   readonly ground: Ground | null

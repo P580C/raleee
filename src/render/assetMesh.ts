@@ -6,7 +6,11 @@ import { matte } from './materials'
 /** Every asset's material: matte, coloured per face. */
 export const ASSET_MATERIAL = matte({ vertexColors: true })
 
-export function assetGeometry(a: Asset): BufferGeometry {
+/** Machines are clean and new, so they catch the light. */
+export const MACHINE_MATERIAL = matte({ vertexColors: true, roughness: 0.38 })
+const materialOf = (a: Asset) => (a.group === 'machines' ? MACHINE_MATERIAL : ASSET_MATERIAL)
+
+export function assetGeometry(a: Pick<Asset, 'shape'>): BufferGeometry {
   const g = new BufferGeometry()
   g.setAttribute('position', new BufferAttribute(a.shape.positions, 3))
   g.setAttribute('color', new BufferAttribute(a.shape.colors, 3))
@@ -15,7 +19,7 @@ export function assetGeometry(a: Asset): BufferGeometry {
 }
 
 export function assetMesh(a: Asset): Mesh {
-  const m = new Mesh(assetGeometry(a), ASSET_MATERIAL)
+  const m = new Mesh(assetGeometry(a), materialOf(a))
   m.castShadow = true
   m.receiveShadow = true
   return m
@@ -27,7 +31,7 @@ const shared = new Map<string, BufferGeometry>()
 export function catalogueMesh(a: PlaceableAsset): Mesh {
   let g = shared.get(a.entry.id)
   if (!g) shared.set(a.entry.id, (g = assetGeometry(a)))
-  const m = new Mesh(g, ASSET_MATERIAL)
+  const m = new Mesh(g, materialOf(a))
   m.castShadow = true
   m.receiveShadow = true
   return m

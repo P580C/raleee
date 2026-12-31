@@ -11,11 +11,12 @@ import { busShelter, house, office, shop } from './recipes/buildings'
 import { stoneBridge, timberBridge } from './recipes/bridges'
 import { gate } from './recipes/gates'
 import { foldedRoof, roundFlats, roundTower, slotBlock, works } from './recipes/modern'
+import { swarmGenerator } from './recipes/swarmGenerator'
 import { boulders, cutRock, rockStack } from './recipes/rocks'
 import { bush, deadTree, pine, roundTree } from './recipes/trees'
 import { church, cottage, fence, stoneWall, villageHouse } from './recipes/village'
 
-export const RECIPES: Record<string, Recipe> = { boulders, rockStack, cutRock, pine, roundTree, deadTree, bush, house, shop, office, busShelter, cottage, villageHouse, church, slotBlock, roundFlats, works, roundTower, foldedRoof, gate, stoneBridge, timberBridge, stoneWall, fence }
+export const RECIPES: Record<string, Recipe> = { boulders, rockStack, cutRock, pine, roundTree, deadTree, bush, house, shop, office, busShelter, cottage, villageHouse, church, slotBlock, roundFlats, works, roundTower, foldedRoof, gate, stoneBridge, timberBridge, stoneWall, fence, swarmGenerator }
 
 export interface AssetEntry {
   id: string
@@ -31,6 +32,8 @@ export const CATALOGUE = data as AssetEntry[]
 export interface Asset {
   group: Group
   sits: Recipe['sits']
+  /** Drives about by itself (Recipe.moves). */
+  moves: boolean
   shape: Shape
   /** Solid parts (local x, z). Empty = drive straight through it. */
   solids: Solid[]
@@ -50,7 +53,7 @@ export function buildAsset(e: Pick<AssetEntry, 'recipe' | 'seed' | 'settings'>):
   if (!r) throw new Error(`Unknown recipe "${e.recipe}"`)
   const kit = new Kit(e.seed)
   r.build(kit, fullSettings(r, e.settings))
-  return { group: r.group, sits: r.sits, ...kit.finish(r.centred) }
+  return { group: r.group, sits: r.sits, moves: r.moves ?? false, ...kit.finish(r.centred) }
 }
 
 export interface PlaceableAsset extends Asset {

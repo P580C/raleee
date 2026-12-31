@@ -18,6 +18,7 @@ const SHIPPED = [
   'village-church', 'village-chapel', 'village-hall',
   'block-green-slots', 'flats-yellow-curve', 'works-blue', 'tower-orange-curve', 'pavilion-folded-roof',
   'stone-wall', 'stone-wall-corner', 'fence', 'fence-corner',
+  'swarm-generator',
   'tree-village-green', 'tree-village-olive', 'tree-village-small', 'bush-green', 'bush-olive',
 ]
 

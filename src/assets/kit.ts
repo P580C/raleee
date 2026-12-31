@@ -101,7 +101,8 @@ export class Kit {
   private readonly col: number[] = []
   private readonly solids: { xz: number[]; bottom: number; top: number }[] = []
 
-  constructor(seed: number) {
+  /** `keepAll`: also keep the faces the camera can't see from above (for parts that turn). */
+  constructor(seed: number, private readonly keepAll = false) {
     this.rand = seeded(seed)
   }
 
@@ -124,7 +125,7 @@ export class Kit {
     if (flip) [nx, ny, nz] = [-nx, -ny, -nz]
     // Always draw the random number, so a hidden face doesn't change the colours after it.
     const shade = 1 + (this.rand() * 2 - 1) * vary
-    if (ny / len < HIDDEN_BELOW) return
+    if (!this.keepAll && ny / len < HIDDEN_BELOW) return
     const hex = parseInt((typeof paint === 'string' ? paint : paint(ny / len, my)).slice(1), 16)
     const rgb = [hex >> 16, (hex >> 8) & 255, hex & 255].map((v) => Math.min(1, toLinear(v / 255) * shade))
     this.pos.push(...a, ...(flip ? c : b), ...(flip ? b : c))
@@ -241,6 +242,20 @@ export class Kit {
   box(base: V3, [w, h, d]: V3, paint: Paint): void {
     const at = (y: number) => corners(base[0], base[2], w, d).map(([x, z]): V3 => [x, y, z])
     this.block(at(base[1]), at(base[1] + h), paint)
+  }
+
+  /** Put a finished shape in, each corner moved by `at` (which may turn and stretch it, but not mirror it). */
+  add(shape: Shape, at: (p: V3) => V3): void {
+    const p = shape.positions
+    for (let i = 0; i < p.length; i += 9) {
+      const [a, b, c] = [0, 3, 6].map((k) => at([p[i + k], p[i + k + 1], p[i + k + 2]]))
+      const nx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])
+      const ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2])
+      const nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+      if (!this.keepAll && ny / (Math.hypot(nx, ny, nz) || 1) < HIDDEN_BELOW) continue
+      this.pos.push(...a, ...b, ...c)
+      this.col.push(...shape.colors.subarray(i, i + 9))
+    }
   }
 
   /** Make the ground under these points solid, up to the highest of them. */

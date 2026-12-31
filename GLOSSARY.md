@@ -80,6 +80,10 @@ A small figure waving a yellow flag at the roadside shortly before a car that ha
 Spectators standing on the **Road**, as in real rallies, who always move clear at the last second: a car can never hit them. Painted in the editor, only on some **Stages** and in some places, and not on the **Road** in every run: sometimes they stand beside it. (Experimental.)
 _Avoid_: Fans, spectators (as separate terms)
 
+**Swarm generator**:
+A clean orange machine on four black wheeled legs that makes swarm out of cubes of pure carbon. Nobody drives it: placed in the editor like **Scenery**, it drives a loop of its own beside the **Road**, climbs steps of rock and stops to open its hatch, ready to deploy. Solid, like **Scenery**. (The swarm and the cubes are still to come.)
+_Avoid_: Robot, drone, spawner
+
 ## Damage
 
 **Damage**:

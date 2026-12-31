@@ -96,3 +96,14 @@ export const BRIDGE = {
   brown: { deck: '#7a5a44', post: '#8a6a4f', rail: '#a07c5c' },
   pale: { deck: '#a58a68', post: '#b89c78', rail: '#cdb38f' },
 } as const
+
+/** The swarm generator, after its reference sheet: spotless orange, on black legs. */
+export const MACHINE = {
+  body: '#f0672a',
+  stripe: '#ffd021',
+  dark: '#2a1a16',
+  leg: '#1d1f24',
+  pin: '#3d414a',
+  steel: '#8d939d',
+  tyre: '#15161a',
+} as const

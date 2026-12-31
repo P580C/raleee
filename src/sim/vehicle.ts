@@ -228,7 +228,8 @@ export class CarState {
 function collideObstacles(s: CarState, track: Track): void {
   const obstacles = obstaclesNear(track.obstacles, s.x, s.z)
   const ground = track.ground
-  if (!obstacles.length && !ground) return
+  const movers = track.movers
+  if (!obstacles.length && !movers.length && !ground) return
   const fx = Math.sin(s.heading)
   const fz = Math.cos(s.heading)
   for (let c = 0; c < 2; c++) {
@@ -236,6 +237,10 @@ function collideObstacles(s: CarState, track: Track): void {
     for (let i = 0; i < obstacles.length; i++) {
       // Not when airborne over it, nor when passing under it (a bridge).
       const o = obstacles[i]
+      if (s.y <= o.top - 0.2 && s.y + CAR_HEIGHT > o.base) bounceOff(s, o, fx, fz, off)
+    }
+    for (let i = 0; i < movers.length; i++) {
+      const o = movers[i]
       if (s.y <= o.top - 0.2 && s.y + CAR_HEIGHT > o.base) bounceOff(s, o, fx, fz, off)
     }
     // Rock sides of shaped ground: any cell standing higher than the car can climb.
@@ -807,7 +812,7 @@ export function stepCar(s: CarState, c: Controls, track: Track, dt: number, mods
   s.heading = wrapAngle(s.heading - s.yawRate * dt)
   s.x += s.vx * dt
   s.z += s.vz * dt
-  if (track.obstacles.length || track.ground) collideObstacles(s, track)
+  if (track.obstacles.length || track.movers.length || track.ground) collideObstacles(s, track)
 
   fx = Math.sin(s.heading)
   fz = Math.cos(s.heading)

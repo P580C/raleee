@@ -4,11 +4,11 @@
  */
 import type { Kit } from './kit'
 
-export const GROUPS = ['rocks', 'trees', 'buildings', 'bridges', 'gates', 'props'] as const
+export const GROUPS = ['rocks', 'trees', 'buildings', 'bridges', 'gates', 'props', 'machines'] as const
 export type Group = (typeof GROUPS)[number]
 
 /** Most triangles an asset may use, by group. */
-export const TRIANGLE_LIMIT: Record<Group, number> = { rocks: 250, trees: 150, buildings: 500, bridges: 500, gates: 500, props: 200 }
+export const TRIANGLE_LIMIT: Record<Group, number> = { rocks: 250, trees: 150, buildings: 500, bridges: 500, gates: 500, props: 200, machines: 2200 }
 
 export interface NumberSetting {
   label: string
@@ -35,6 +35,8 @@ export interface Recipe {
   /** What it stands on: the ground, or the Road (gates and bridges). */
   sits: 'ground' | 'road'
   settings: Record<string, Setting>
+  /** Drives about by itself (src/sim/swarmGenerator.ts) instead of staying where it is placed. */
+  moves?: boolean
   /** Move the middle of the footprint to the origin (for shapes with no natural centre, like a rock pile). */
   centred?: boolean
   build(kit: Kit, s: Settings): void

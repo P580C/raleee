@@ -72,5 +72,6 @@
   {"id": "stone-wall", "name": "Stone wall", "recipe": "stoneWall", "seed": 1, "settings": {}},
   {"id": "stone-wall-corner", "name": "Stone wall corner", "recipe": "stoneWall", "seed": 2, "settings": {"corner": "yes"}},
   {"id": "fence", "name": "Fence", "recipe": "fence", "seed": 1, "settings": {}},
-  {"id": "fence-corner", "name": "Fence corner", "recipe": "fence", "seed": 2, "settings": {"corner": "yes"}}
+  {"id": "fence-corner", "name": "Fence corner", "recipe": "fence", "seed": 2, "settings": {"corner": "yes"}},
+  {"id": "swarm-generator", "name": "Swarm generator", "recipe": "swarmGenerator", "seed": 1, "settings": {}}
 ]

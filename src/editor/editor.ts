@@ -30,7 +30,7 @@ import { GROUPS, type Group as AssetGroup } from '../assets/recipe'
 import { acrossRoad } from '../assets/onRoad'
 import { assetThumb, catalogueMesh } from '../render/assetMesh'
 import { CrowdView } from '../render/crowdView'
-import { disposeScenery, roadAssetMesh, roadSpot } from '../render/scenery'
+import { disposeScenery, placedObstacles, planPatrols, roadAssetMesh, roadSpot } from '../render/scenery'
 import { buildRoadOverlay, buildTrackView, disposeGroup } from '../render/trackView'
 import { drawRoad, type DrawnRoad } from '../sim/drawRoad'
 import {
@@ -155,6 +155,9 @@ export class Editor {
   private readonly sceneryGroup = new Group()
   private readonly marker: Mesh
   private readonly ring: LineLoop
+  /** Where the selected machine will drive, and whether it has no room to. */
+  private readonly route = new LineLoop(new BufferGeometry(), new LineBasicMaterial({ color: '#f0672a', depthTest: false, transparent: true }))
+  private stuck = false
   private data: PieceTrackData = { format: 'pieces', name: '', heading: 225, pieces: [] }
   private id: string | null = null
   private tool: Tool | null = 'draw'
@@ -286,6 +289,8 @@ export class Editor {
 
     this.marker = new Mesh(new ConeGeometry(2.2, 5, 4), new MeshBasicMaterial({ color: BAD_COLOR, depthTest: false, transparent: true, opacity: 0.9 }))
     this.marker.renderOrder = 5
+    this.route.renderOrder = 10
+    this.route.frustumCulled = false
     const ringPts: number[] = []
     for (let k = 0; k < 48; k++) ringPts.push(Math.cos((k / 48) * Math.PI * 2), 0, Math.sin((k / 48) * Math.PI * 2))
     const ringGeo = new BufferGeometry()
@@ -489,7 +494,9 @@ export class Editor {
       case 'dup': {
         const it = this.selItem
         if (!it) return
-        const r = assetById(it.m)?.radius ?? 5
+        const a = assetById(it.m)
+        // Machines need room to drive between them.
+        const r = (a?.radius ?? 5) * (a?.moves ? 1.6 : 1)
         const s = this.snapOn ? SNAP_POS : 0.01
         this.change(() => {
           const copy = { ...it, x: snap(it.x + r, s), z: snap(it.z + r, s) }
@@ -1020,7 +1027,7 @@ export class Editor {
       this.itemObjs.push(obj)
     })
     this.updateRing()
-    this.sceneryGroup.add(this.ring)
+    this.sceneryGroup.add(this.ring, this.route)
   }
 
   private groundAt(x: number, z: number): number {
@@ -1060,7 +1067,25 @@ export class Editor {
     obj.rotation.set(0, (it.r * Math.PI) / 180, 0)
   }
 
+  /** The loop the selected machine will drive (hidden while it is being dragged). */
+  private updateRoute(): void {
+    const it = this.tool === 'scenery' && !this.drag ? this.selItem : null
+    const moves = !!it && !!this.track && !!assetById(it.m)?.moves
+    this.route.visible = false
+    this.stuck = false
+    if (!moves) return
+    const { route } = planPatrols(this.track!, this.items, placedObstacles(this.track!, this.items), this.data.crowd).get(it)!
+    this.stuck = !route.length
+    if (this.stuck) return
+    const at: Vector3[] = []
+    for (let i = 0; i < route.length; i += 2) at.push(new Vector3(route[i], this.groundAt(route[i], route[i + 1]) + 0.4, route[i + 1]))
+    this.route.geometry.dispose()
+    this.route.geometry = new BufferGeometry().setFromPoints(at)
+    this.route.visible = true
+  }
+
   private updateRing(): void {
+    this.updateRoute()
     const it = this.tool === 'scenery' ? this.selItem : null
     this.ring.visible = !!it
     if (!it) return
@@ -1161,7 +1186,7 @@ export class Editor {
     }).join('')
     const name = it ? (assetById(it.m)?.entry.name ?? it.m) : ''
     this.infoEl.innerHTML = it
-      ? `<b>${escapeHtml(name)}</b> · ${gate ? 'drag along the Road' : `${Math.round(it.r)}° · drag to move`}`
+      ? `<b>${escapeHtml(name)}</b> · ${gate ? 'drag along the Road' : this.stuck ? 'no room to drive about here: it needs open ground beside the Road' : `${Math.round(it.r)}° · drag to move`}`
       : `<b>${this.items.length}</b> placed · tap a model to drop it in the middle of the view`
   }
 
@@ -1371,7 +1396,9 @@ export class Editor {
 
   private endDrag(): void {
     if (this.drag?.moved) {
+      this.drag = null
       this.persist()
+      this.updateRing()
       this.renderBar()
     }
     this.drag = null

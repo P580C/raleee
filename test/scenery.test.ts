@@ -101,8 +101,11 @@ describe('building Scenery', () => {
 
   it('draws every catalogue asset', () => {
     const track = new Track(straight('tarmac'))
-    const { group } = buildScenery(track, { scenery: CATALOGUE.map((e, i) => ({ m: e.id, x: 30, z: 20 + i * 20, r: 0 })), autoScenery: false })
-    const corners = group.children.reduce((n, m) => n + (m as Mesh).geometry.getAttribute('position').count, 0)
-    expect(corners).toBe(CATALOGUE.reduce((n, e) => n + assetById(e.id)!.shape.triangles * 3, 0))
+    const { group, swarm } = buildScenery(track, { scenery: CATALOGUE.map((e, i) => ({ m: e.id, x: 30, z: 20 + i * 20, r: 0 })), autoScenery: false })
+    // Machines move, so they are drawn part by part; everything else is merged.
+    expect(swarm!.swarm.patrols).toHaveLength(CATALOGUE.filter((e) => assetById(e.id)!.moves).length)
+    const still = group.children.filter((m) => !(swarm!.meshes as unknown[]).includes(m))
+    const corners = still.reduce((n, m) => n + (m as Mesh).geometry.getAttribute('position').count, 0)
+    expect(corners).toBe(CATALOGUE.filter((e) => !assetById(e.id)!.moves).reduce((n, e) => n + assetById(e.id)!.shape.triangles * 3, 0))
   })
 })
