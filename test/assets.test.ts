@@ -17,6 +17,7 @@ const SHIPPED = [
   'village-house', 'village-house-small', 'village-house-long', 'village-house-annex', 'village-house-corner',
   'village-church', 'village-chapel', 'village-hall',
   'block-green-slots', 'flats-yellow-curve', 'works-blue', 'tower-orange-curve', 'pavilion-folded-roof',
+  'station-on-stilts', 'pod-roof-garden', 'block-with-crane', 'shop-ducts', 'tower-radio-mast', 'block-outside-stairs',
   'stone-wall', 'stone-wall-corner', 'fence', 'fence-corner',
   'tree-village-green', 'tree-village-olive', 'tree-village-small', 'bush-green', 'bush-olive',
 ]

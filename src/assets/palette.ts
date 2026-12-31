@@ -80,6 +80,29 @@ export const MODERN = {
   pale: '#f4f1e8',
 } as const
 
+/** The concrete and steel buildings (recipes/industrial.ts), after their reference sheets, with dark blue for the orange. */
+export const INDUSTRIAL = {
+  blue: '#2a4270',
+  blueDark: '#203457',
+  concrete: '#cfccc3',
+  concreteDark: '#a9a8a4',
+  floor: '#b9b8b4',
+  white: '#f0efe9',
+  metal: '#d9e0e8',
+  metalDark: '#b3bcc8',
+  steel: '#858b96',
+  dark: '#4b505b',
+  wood: '#b08763',
+  woodDark: '#96704f',
+  brick: '#8e4b41',
+  tan: '#d3bb91',
+  yellow: '#e6bd4e',
+  red: '#cf5646',
+  leaf: '#7f9f58',
+  leafDark: '#6a8a4b',
+  bark: '#86684f',
+} as const
+
 export const GATE = {
   leg: '#33363e',
   white: '#f3f3ef',
