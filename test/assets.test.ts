@@ -15,7 +15,9 @@ const SHIPPED = [
   'snow-shelf', 'snow-chunk', 'snow-slope', 'snow-cliff',
   'cottage-cream', 'cottage-blue', 'cottage-yellow', 'cottage-pink', 'church-snowy',
   'village-house', 'village-house-small', 'village-house-long', 'village-house-annex', 'village-house-corner',
-  'village-church', 'village-chapel', 'village-hall', 'stone-wall', 'stone-wall-corner', 'fence', 'fence-corner',
+  'village-church', 'village-chapel', 'village-hall',
+  'block-green-slots', 'flats-yellow-curve', 'works-blue', 'tower-orange-curve', 'pavilion-folded-roof',
+  'stone-wall', 'stone-wall-corner', 'fence', 'fence-corner',
   'tree-village-green', 'tree-village-olive', 'tree-village-small', 'bush-green', 'bush-olive',
 ]
 

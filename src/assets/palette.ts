@@ -59,6 +59,27 @@ export const VILLAGE_PART = {
   woodPale: '#a07c5c',
 } as const
 
+/** The modern buildings (recipes/modern.ts), after their paper model sheet. */
+export const MODERN = {
+  coral: '#e36a4a',
+  teal: '#23686d',
+  tealLight: '#3f8b8d',
+  green: '#93bd9f',
+  greenDark: '#7da78a',
+  yellow: '#efd65c',
+  yellowDark: '#d3b944',
+  blue: '#459fbd',
+  orange: '#eea640',
+  tan: '#cbb08e',
+  apricot: '#ebb56c',
+  apricotDark: '#d59f58',
+  cream: '#f3e6cf',
+  olive: '#7b8444',
+  salmon: '#f08c76',
+  mint: '#96c6a9',
+  pale: '#f4f1e8',
+} as const
+
 export const GATE = {
   leg: '#33363e',
   white: '#f3f3ef',
