@@ -481,8 +481,9 @@ export class WeatherView {
   private styleFog(): void {
     const amount = this.weights.fog
     if (amount <= 0.02) return
-    const c = new Color(this.background)
-    const rgb = `${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)}`
+    // getHex gives the sRGB colour CSS wants; c.r, c.g and c.b are linear, which came out too dark.
+    const hex = new Color(this.background).getHex()
+    const rgb = `${hex >> 16},${(hex >> 8) & 255},${hex & 255}`
     const s = this.fogEl.style
     s.width = `${this.width * 4}px`
     s.height = `${this.height * 4}px`
